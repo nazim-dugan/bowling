@@ -5,7 +5,9 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0d0f1a;color:#eef;font-family:system-ui,sans-serif;overflow:hidden}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
-#sb{position:fixed;top:0;left:0;right:0;display:flex;gap:2px;padding:6px;overflow-x:auto;background:linear-gradient(#000b,#0000)}
+#sb{position:fixed;top:0;left:0;right:0;padding:6px;background:linear-gradient(#000b,#0000)}
+.row{display:flex;gap:2px;margin-bottom:3px;overflow-x:auto;align-items:stretch}
+.pl{flex:0 0 26px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#8b93b8}.pl.on{color:#ffd24a}
 .fr{flex:1 0 54px;background:#14182acc;border:1px solid #3a4268;border-radius:4px;text-align:center;font-size:12px}
 .fr.cur{border-color:#ffd24a;box-shadow:0 0 8px #ffd24a66}
 .fr .n{color:#8b93b8;font-size:10px}.fr .r{display:flex;justify-content:flex-end;gap:1px;padding:0 2px;min-height:17px}
@@ -31,7 +33,7 @@ button:active{background:#33407a}
 <div id="sb"></div>
 <div id="hud"><div id="info"></div><div id="msg"></div></div>
 <div id="pwr"><i></i></div>
-<div id="bar"><button id="bph">📱 Phone</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
+<div id="bar"><button id="bph">📱 Phone</button><button id="bsn">🔊</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
 
 <div class="panel" id="pph" hidden>
  <h3>📱 Phone controller</h3>
@@ -45,8 +47,9 @@ button:active{background:#33407a}
 <div class="panel" id="pst" hidden>
  <h3>Settings</h3>
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
+ <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option></select></label>
  <label>Hook <select id="sHook"><option value="0">Off</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
- <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted.</div>
+ <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. In 2-player mode you can share one phone, or each pick Player 1 / Player 2 on your own phone.</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -55,7 +58,7 @@ button:active{background:#33407a}
 /*LOGIC*/
 const BR=.108,BM=6.4,PR=.057,PM=1.55,LANE_H=.53,PIT=19.6,LEN=18.29;
 function pinSpots(){const a=[];for(let r=0;r<4;r++)for(let i=0;i<=r;i++)a.push({x:(i-r/2)*.305,d:LEN+r*.264});return a}
-function newWorld(){const spots=pinSpots();return{spots,t:0,ball:null,pins:spots.map((s,i)=>({id:i,x:s.x,d:s.d,vx:0,vd:0,r:PR,m:PM,fallen:false,out:false,alive:true,tt:0,ax:0,ad:1}))}}
+function newWorld(){const spots=pinSpots();return{spots,t:0,ball:null,ev:[],pins:spots.map((s,i)=>({id:i,x:s.x,d:s.d,vx:0,vd:0,r:PR,m:PM,fallen:false,out:false,alive:true,tt:0,ax:0,ad:1}))}}
 function rackAll(w){w.pins.forEach((p,i)=>{const s=w.spots[i];Object.assign(p,{r:PR,x:s.x,d:s.d,vx:0,vd:0,fallen:false,out:false,alive:true,tt:0,ax:0,ad:1})});w.ball=null;w.t=0}
 function respot(w){w.pins.forEach((p,i)=>{if(p.alive&&!p.fallen&&!p.out){const s=w.spots[i];p.x=s.x;p.d=s.d;p.vx=p.vd=0}else{p.alive=false}});w.ball=null;w.t=0}
 function throwBall(w,o){const a=o.ang*Math.PI/180;w.t=0;w.ball={x:o.x0,d:0,vx:o.speed*Math.sin(a),vd:o.speed*Math.cos(a),r:BR,m:BM,spin:o.spin||0,gutter:false,active:true}}
@@ -64,19 +67,19 @@ function coll(A,B,e){const dx=B.x-A.x,dd=B.d-A.d,dist=Math.hypot(dx,dd),R=A.r+B.
  const nx=dx/dist,nd=dd/dist,rv=(B.vx-A.vx)*nx+(B.vd-A.vd)*nd,ov=R-dist,im=1/A.m+1/B.m;
  A.x-=nx*ov*(1/A.m)/im;A.d-=nd*ov*(1/A.m)/im;B.x+=nx*ov*(1/B.m)/im;B.d+=nd*ov*(1/B.m)/im;
  if(rv>=0)return 0;const j=-(1+e)*rv/im;A.vx-=j*nx/A.m;A.vd-=j*nd/A.m;B.vx+=j*nx/B.m;B.vd+=j*nd/B.m;return -rv}
-function step(w,dt){w.t+=dt;const b=w.ball;
- if(b&&b.active){if(!b.gutter&&Math.abs(b.x)>LANE_H){b.gutter=true;b.vx=0;b.x=Math.sign(b.x)*(LANE_H+.09)}
+function step(w,dt){w.t+=dt;const b=w.ball,ev=w.ev||(w.ev=[]);
+ if(b&&b.active){if(!b.gutter&&Math.abs(b.x)>LANE_H){b.gutter=true;b.vx=0;b.x=Math.sign(b.x)*(LANE_H+.09);ev.push({k:'gut'})}
   if(!b.gutter&&b.d>11.5)b.vx+=b.spin*1.6*dt;
-  if(!b.gutter)b.x+=b.vx*dt;b.d+=b.vd*dt;if(b.d>PIT){b.active=false;b.vx=b.vd=0}}
+  if(!b.gutter)b.x+=b.vx*dt;b.d+=b.vd*dt;if(b.d>PIT){b.active=false;b.vx=b.vd=0;ev.push({k:'bpit'})}}
  const P=w.pins.filter(p=>p.alive);
  for(const p of P){if(p.out){p.tt+=dt;continue}
   p.x+=p.vx*dt;p.d+=p.vd*dt;const sp=Math.hypot(p.vx,p.vd);
   if(sp>0){const ns=Math.max(0,sp-(p.fallen?4:7)*dt),k=ns/sp;p.vx*=k;p.vd*=k}
   if(p.fallen)p.tt+=dt;
-  if(p.d>19.4||Math.abs(p.x)>LANE_H+.03){p.out=true;p.fallen=true;p.tt=0;p.vx=p.vd=0}}
- if(b&&b.active&&!b.gutter)for(const p of P){if(p.out)continue;const ap=coll(b,p,.55);if(ap>.2)fall(p,p.vx,p.vd)}
+  if(p.d>19.4||Math.abs(p.x)>LANE_H+.03){p.out=true;p.fallen=true;p.tt=0;p.vx=p.vd=0;ev.push({k:'out'})}}
+ if(b&&b.active&&!b.gutter)for(const p of P){if(p.out)continue;const ap=coll(b,p,.55);if(ap>.2){fall(p,p.vx,p.vd);ev.push({k:'bp',v:ap})}}
  for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],c=P[j];if(a.out||c.out)continue;
-  const ap=coll(a,c,.5);if(ap>.2){if(!a.fallen)fall(a,a.vx||a.x-c.x,a.vd||a.d-c.d);if(!c.fallen)fall(c,c.vx||c.x-a.x,c.vd||c.d-a.d)}}}
+  const ap=coll(a,c,.5);if(ap>.1&&ev.length<200)ev.push({k:'pp',v:ap});if(ap>.2){if(!a.fallen)fall(a,a.vx||a.x-c.x,a.vd||a.d-c.d);if(!c.fallen)fall(c,c.vx||c.x-a.x,c.vd||c.d-a.d)}}}
 function settled(w){if(w.ball&&w.ball.active)return false;if(w.t>12)return true;return w.pins.every(p=>!p.alive||p.out||Math.hypot(p.vx,p.vd)<.03)}
 function downCount(w){return w.pins.filter(p=>p.alive&&(p.fallen||p.out)).length}
 function standingCount(w){return w.pins.filter(p=>p.alive&&!p.fallen&&!p.out).length}
@@ -136,18 +139,54 @@ scene.add(ballG);
 function resize(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 
+/* ---------- sound (all synthesized with WebAudio, no files) ---------- */
+const SND={ctx:null,on:true,master:null,noise:null};
+try{SND.on=localStorage.getItem('bw-snd')!=='0'}catch(e){}
+function audioInit(){if(SND.ctx){if(SND.ctx.state==='suspended')SND.ctx.resume();return}
+ try{const C=window.AudioContext||window.webkitAudioContext,x=SND.ctx=new C();SND.master=x.createGain();SND.master.gain.value=SND.on?.7:0;SND.master.connect(x.destination);
+  const nb=x.createBuffer(1,x.sampleRate*2,x.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;SND.noise=nb}catch(e){SND.ctx=null}}
+addEventListener('pointerdown',audioInit);addEventListener('keydown',audioInit);
+function burst(f,q,dur,gain,type='bandpass'){if(!SND.ctx||!SND.on)return;const x=SND.ctx,t=x.currentTime,s=x.createBufferSource();s.buffer=SND.noise;
+ const fl=x.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=x.createGain();g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ s.connect(fl);fl.connect(g);g.connect(SND.master);s.start(t,Math.random()*1.5);s.stop(t+dur+.02)}
+function tone(f,dur,gain,type='sine',f2,delay=0){if(!SND.ctx||!SND.on)return;const x=SND.ctx,t=x.currentTime+delay,o=x.createOscillator(),g=x.createGain();o.type=type;o.frequency.setValueAtTime(f,t);
+ if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(SND.master);o.start(t);o.stop(t+dur+.02)}
+let lastPP=0;
+const snd={
+ ballHit(v){const g=Math.min(1,v/5);burst(1100,1.5,.2,.9*g);tone(170,.22,.8*g,'sine',55);burst(2600,2,.07,.5*g)},
+ pinHit(v){const n=performance.now();if(n-lastPP<18)return;lastPP=n;const g=Math.min(1,.25+v/5);burst(1700+Math.random()*900,3,.08,.55*g);tone(650+Math.random()*600,.07,.22*g,'triangle',280)},
+ gutter(){tone(95,.3,.6,'sine',45);burst(300,.8,.25,.35,'lowpass')},
+ out(){burst(450,1,.12,.2,'lowpass')},
+ drop(){tone(75,.18,.7,'sine',40);burst(500,1,.1,.3,'lowpass')},
+ sweep(){burst(240,.7,1,.35,'lowpass');tone(120,.9,.15,'sawtooth',70)},
+ strike(){burst(4500,.5,.7,.55,'highpass');[523,659,784,1047].forEach((f,i)=>tone(f,.28,.25,'triangle',0,i*.09))},
+ spare(){[523,659,784].forEach((f,i)=>tone(f,.25,.22,'triangle',0,i*.09))},
+ miss(){tone(240,.5,.3,'sawtooth',110)}};
+let rollN=null;
+function rollStart(){if(!SND.ctx||rollN)return;const x=SND.ctx,s=x.createBufferSource();s.buffer=SND.noise;s.loop=true;const f=x.createBiquadFilter();f.type='lowpass';f.frequency.value=300;
+ const g=x.createGain();g.gain.value=0;s.connect(f);f.connect(g);g.connect(SND.master);s.start();rollN={s,f,g}}
+function rollSet(sp,gut){if(!rollN)return;const t=SND.ctx.currentTime;rollN.g.gain.setTargetAtTime(sp&&SND.on?(gut?.1:.28)*Math.min(1,sp/8):0,t,.05);rollN.f.frequency.setTargetAtTime(gut?170:240+sp*45,t,.05)}
+function rollStop(){if(!rollN)return;try{rollN.s.stop(SND.ctx.currentTime+.1)}catch(e){}rollN=null}
+function playEvents(){const ev=W.ev;if(!ev||!ev.length)return;for(const e of ev){if(e.k==='bp')snd.ballHit(e.v);else if(e.k==='pp')snd.pinHit(e.v);else if(e.k==='gut')snd.gutter();else if(e.k==='out')snd.out()}ev.length=0}
+
 /* ---------- game state ---------- */
-let match=newMatch(),state='aim',startX=0,hold=false,power=0,settleT=0,sweepT=0,msgT=0;
+let NP=SET.players===2?2:1,matches=[newMatch(),newMatch()],cur=0,match=matches[0],state='aim',startX=0,hold=false,power=0,settleT=0,sweepT=0,msgT=0,nextReset=false,turnEnds=false;
 const sbEl=$('sb');
-for(let f=0;f<10;f++){const d=document.createElement('div');d.className='fr';d.style.flex=f===9?'1.4 0 76px':'';sbEl.appendChild(d)}
-function drawScore(){const fr=scoreGame(match.rolls);[...sbEl.children].forEach((d,f)=>{
- const sy=symbols(fr[f].r,f);const n=f===9?3:2;let cells='';
- const pad=f===9?sy.concat(['','','']).slice(0,3):(sy.length===2?sy:[...Array(2-sy.length).fill(''),...sy]);
- for(const s of pad)cells+='<b>'+s+'</b>';
- d.innerHTML='<div class="n">'+(f+1)+'</div><div class="r">'+cells+'</div><div class="s">'+(fr[f].s===null?'':fr[f].s)+'</div>';
- d.classList.toggle('cur',!match.over&&f===match.frame)});
- const t=scoreGame(match.rolls).map(x=>x.s).filter(x=>x!==null);
- $('info').textContent=match.over?'Game over — total '+(t.length?t[t.length-1]:0):'Frame '+(match.frame+1)+' · ball '+(match.ball+1);}
+const allOver=()=>matches.slice(0,NP).every(m=>m.over);
+const totalOf=p=>{const t=scoreGame(matches[p].rolls).map(x=>x.s).filter(x=>x!==null);return t.length?t[t.length-1]:0};
+function buildScore(){sbEl.innerHTML='';for(let p=0;p<NP;p++){const row=document.createElement('div');row.className='row';const lb=document.createElement('div');lb.className='pl';lb.textContent=NP>1?'P'+(p+1):'';row.appendChild(lb);
+ for(let f=0;f<10;f++){const d=document.createElement('div');d.className='fr';d.style.flex=f===9?'1.4 0 76px':'1 0 54px';row.appendChild(d)}sbEl.appendChild(row)}
+ $('hud').style.top=(sbEl.offsetHeight+6)+'px'}
+function drawScore(){for(let p=0;p<NP;p++){const m=matches[p],fr=scoreGame(m.rolls),row=sbEl.children[p];
+ [...row.querySelectorAll('.fr')].forEach((d,f)=>{const sy=symbols(fr[f].r,f);let cells='';
+  const pad=f===9?sy.concat(['','','']).slice(0,3):(sy.length===2?sy:[...Array(2-sy.length).fill(''),...sy]);
+  for(const x of pad)cells+='<b>'+x+'</b>';
+  d.innerHTML='<div class="n">'+(f+1)+'</div><div class="r">'+cells+'</div><div class="s">'+(fr[f].s===null?'':fr[f].s)+'</div>';
+  d.classList.toggle('cur',!m.over&&p===cur&&f===m.frame)});
+ row.querySelector('.pl').classList.toggle('on',p===cur&&!allOver())}
+ let t;if(allOver()){if(NP===1)t='Game over — total '+totalOf(0);else{const a=totalOf(0),b=totalOf(1);t='P1 '+a+' – P2 '+b+' · '+(a===b?'tie':'Player '+(a>b?1:2)+' wins')}}
+ else t=(NP>1?'Player '+(cur+1)+' · ':'')+'Frame '+(match.frame+1)+' · ball '+(match.ball+1);
+ $('info').textContent=t}
 function say(t,ms=1800){$('msg').textContent=t;msgT=ms/1000}
 function syncPins(){W.pins.forEach((p,i)=>{const g=pinG[i];g.visible=p.alive&&!(p.out&&p.tt>.45);g.position.set(p.x,0,-p.d);
  let tilt=0;if(p.fallen)tilt=Math.min(1,p.tt/.35)*Math.PI/2;
@@ -163,29 +202,40 @@ function syncBall(dt){const b=W.ball;
  if(!b){ballG.visible=false;return}
  ballG.visible=b.d<PIT-.1;ballG.position.set(b.x,b.gutter?BR-.1:BR,-b.d);ballG.rotation.x-=b.vd*dt/BR}
 
+/* ---------- sending to phones ---------- */
+const CTP={peer:null,conns:[]};
+const sendTo=(p,m)=>{const s=JSON.stringify(m);for(const k of CTP.conns)if(k.c.open&&(p<0||NP<2||!k.slot||k.slot===p+1))try{k.c.send(s)}catch(e){}};
+const sendTurn=()=>sendTo(-1,{t:'turn',p:cur+1,np:NP,over:allOver()});
+
 /* ---------- throwing / flow ---------- */
-function doThrow(o){if(state!=='aim'||match.over)return;
+function doThrow(o){if(state!=='aim'||match.over||allOver())return;
  const ang=clamp(o.ang,-8,8);
  throwBall(W,{x0:startX,speed:clamp(o.speed,3.5,11.5),ang,spin:clamp(o.spin||0,-1,1)*SET.hook});
- state='roll';hold=false;$('pwr').style.display='none';say('')}
-function finishRoll(){const knocked=downCount(W),gut=W.ball&&W.ball.gutter;
- const r=afterRoll(match,knocked);drawScore();
+ state='roll';hold=false;$('pwr').style.display='none';say('');snd.drop();rollStart()}
+function finishRoll(){const knocked=downCount(W),gut=W.ball&&W.ball.gutter,p=cur,m=matches[p],fb=m.frame;
+ const r=afterRoll(m,knocked);turnEnds=r.over||(fb<9&&r.reset);nextReset=r.reset||turnEnds;
  let t=r.strike?'STRIKE!':r.spare?'SPARE!':knocked===0?(gut?'Gutter ball':'Miss'):knocked+(knocked===1?' pin':' pins');
- if(match.over)t+=' · game over';say(t,2200);
- sendPhone({t:'fx',k:r.strike?'strike':r.spare?'spare':'pins',n:knocked,over:match.over});
- state='sweep';sweepT=1.8;window.__nextReset=r.reset}
-function afterSweep(){if(window.__nextReset)rack();else respot(W),syncPins();
- W.ball=null;state='aim';if(match.over)say('Game over — press New game',999)}
-function newGame(){match=newMatch();rack();state='aim';startX=0;say('');drawScore()}
+ if(NP>1)t='P'+(p+1)+': '+t;
+ say(t,2200);rollStop();
+ if(r.strike)snd.strike();else if(r.spare)snd.spare();else if(knocked===0)snd.miss();
+ sendTo(p,{t:'fx',k:r.strike?'strike':r.spare?'spare':'pins',n:knocked});
+ state='sweep';sweepT=1.8;setTimeout(()=>snd.sweep(),500);drawScore()}
+function afterSweep(){if(nextReset)rack();else{respot(W);syncPins()}
+ if(NP>1&&turnEnds){const o=1-cur;if(!matches[o].over){cur=o;match=matches[o]}}
+ W.ball=null;state='aim';drawScore();
+ if(allOver()){say('Game over — press New game',999)}else if(NP>1)say('Player '+(cur+1)+"'s turn",1600);
+ sendTurn()}
+function newGame(){NP=SET.players===2?2:1;matches=[newMatch(),newMatch()];cur=0;match=matches[0];rack();state='aim';startX=0;rollStop();buildScore();drawScore();say(NP>1?'Player 1 starts':'',1500);sendTurn()}
 function moveStart(d){startX=clamp(startX+d,-.42,.42)}
 
 let last=performance.now();
 function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
- if(state==='roll'||state==='settle'){const n=Math.ceil(dt/(1/240));for(let i=0;i<n;i++)step(W,dt/n);
-  if(state==='roll'&&!W.ball.active){state='settle';settleT=0}
+ if(state==='roll'||state==='settle'){const n=Math.ceil(dt/(1/240));for(let i=0;i<n;i++)step(W,dt/n);playEvents();
+  const b=W.ball;if(b&&b.active)rollSet(Math.hypot(b.vx,b.vd),b.gutter);else rollSet(0,false);
+  if(state==='roll'&&!W.ball.active){state='settle';settleT=0;rollStop()}
   if(state==='settle'){settleT+=dt;if(settled(W)||settleT>7)finishRoll()}}
  else if(state==='sweep'){sweepT-=dt;for(const p of W.pins)if(p.alive&&p.out)p.tt+=dt;if(sweepT<=0)afterSweep()}
- if(msgT>0){msgT-=dt;if(msgT<=0&&!(match.over&&state==='aim'))$('msg').textContent=''}
+ if(msgT>0){msgT-=dt;if(msgT<=0&&!(allOver()&&state==='aim'))$('msg').textContent=''}
  syncPins();syncBall(dt);updateCamera(dt);
  if(hold&&state==='aim'){$('pwr').style.display='block';$('pwr').firstChild.style.width=clamp(power/6,0,1)*100+'%'}
  R.render(scene,cam);requestAnimationFrame(loop)}
@@ -201,15 +251,20 @@ addEventListener('pointerup',e=>{if(!drag)return;const a=drag[0],b=drag[drag.len
  const vy=dy/dt,sp=3+vy/260;doThrow({speed:sp,ang:Math.atan2(dx,dy)*180/Math.PI*.4,spin:0})});
 
 /* ---------- phone link (same PeerJS room pattern as Bronco Drive) ---------- */
-const CTP={peer:null,conn:null};
 const ctlStat=t=>{$('ctt').textContent=t};
-const sendPhone=m=>{try{CTP.conn&&CTP.conn.open&&CTP.conn.send(JSON.stringify(m))}catch(e){}};
-function ctlClose(){try{CTP.conn&&CTP.conn.close();CTP.peer&&CTP.peer.destroy()}catch(e){}CTP.peer=CTP.conn=null}
-function fromPhone(m){switch(m.t){
+const phoneCount=()=>CTP.conns.filter(k=>k.c.open).length;
+function refreshStat(){const n=phoneCount();ctlStat(n?'\u{1F4F1} '+n+' phone'+(n>1?'s':'')+' connected':'Waiting for the phone. Enter the room name there.')}
+function ctlClose(){try{CTP.conns.forEach(k=>k.c.close());CTP.peer&&CTP.peer.destroy()}catch(e){}CTP.peer=null;CTP.conns=[]}
+const allowed=k=>NP<2||!k.slot||k.slot===cur+1;
+function fromPhone(m,k){
+ if(m.t==='hi'){k.slot=+m.p||0;for(const o of CTP.conns.slice())if(o!==k&&o.slot===k.slot){try{o.c.close()}catch(e){}CTP.conns=CTP.conns.filter(x=>x!==o)}
+  refreshStat();sendTurn();return}
+ if(m.t==='cal'){say('Phone calibrated',1500);return}
+ if(!allowed(k))return;
+ switch(m.t){
  case'hold':hold=!!m.on&&state==='aim';power=0;if(!hold)$('pwr').style.display='none';break;
  case'pw':power=+m.v||0;break;
  case'mv':moveStart((m.d||0)*.03);break;
- case'cal':say('Phone calibrated',1500);break;
  case'throw':doThrow({speed:2.5+(+m.sp||0)*1.5,ang:(+m.an||0)*SET.gain,spin:+m.hk||0});break}}
 function ctlOpen(){
  if(typeof Peer==='undefined'){ctlStat('This needs internet and the PeerJS library, which is not available here.');return}
@@ -219,17 +274,21 @@ function ctlOpen(){
  peer.on('error',e=>ctlStat(e.type==='unavailable-id'?'That room name is already in use. Pick another one.':'Connection problem: '+e.type));
  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
  peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');$('ctu').textContent=new URL('bowling-controller.html',location.href).href+'?room='+n});
- peer.on('connection',c=>{if(CTP.conn&&CTP.conn!==c)try{CTP.conn.close()}catch(e){}CTP.conn=c;
-  c.on('open',()=>{ctlStat('\u{1F4F1} Phone connected');say('Phone connected',1500)});
-  c.on('data',d=>{try{fromPhone(typeof d==='string'?JSON.parse(d):d)}catch(e){}});
-  c.on('close',()=>{if(CTP.conn===c){CTP.conn=null;hold=false;ctlStat('Phone disconnected')}})})}
+ peer.on('connection',c=>{const k={c,slot:0};CTP.conns.push(k);
+  c.on('open',()=>{refreshStat();say('Phone connected',1200);sendTurn()});
+  c.on('data',d=>{try{fromPhone(typeof d==='string'?JSON.parse(d):d,k)}catch(e){}});
+  c.on('close',()=>{CTP.conns=CTP.conns.filter(x=>x!==k);hold=false;refreshStat()})})}
 $('cto').onclick=ctlOpen;
 try{$('ctn').value=localStorage.getItem('bw-room')||''}catch(e){}
 
 /* ---------- UI ---------- */
 const toggle=(a,b)=>{a.hidden=!a.hidden;if(!a.hidden)b.hidden=true};
 $('bph').onclick=()=>toggle($('pph'),$('pst'));$('bst').onclick=()=>toggle($('pst'),$('pph'));$('bnew').onclick=newGame;
-$('sGain').value=SET.gain;$('sHook').value=String(SET.hook);
+const sndBtn=()=>{$('bsn').textContent=SND.on?'🔊':'🔇'};
+$('bsn').onclick=()=>{audioInit();SND.on=!SND.on;try{localStorage.setItem('bw-snd',SND.on?'1':'0')}catch(e){}if(SND.master)SND.master.gain.value=SND.on?.7:0;sndBtn();if(SND.on)snd.pinHit(4)};sndBtn();
+$('sGain').value=SET.gain;$('sHook').value=String(SET.hook);$('sPl').value=String(NP);
 $('sGain').oninput=e=>{SET.gain=+e.target.value;saveSet()};$('sHook').onchange=e=>{SET.hook=+e.target.value;saveSet()};
-rack();drawScore();say('Open 📱 Phone to connect',3000);requestAnimationFrame(loop);
+$('sPl').onchange=e=>{SET.players=+e.target.value;saveSet();newGame()};
+addEventListener('resize',()=>{$('hud').style.top=(sbEl.offsetHeight+6)+'px'});
+rack();buildScore();drawScore();say('Open 📱 Phone to connect',3000);requestAnimationFrame(loop);
 </script></body></html>

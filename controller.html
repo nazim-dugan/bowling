@@ -18,12 +18,15 @@ button.big{width:100%;background:#2b6cff;border-color:#2b6cff;font-weight:700}
 #ball.on{background:radial-gradient(circle at 35% 30%,#ffe27a,#e5a21a 60%,#7a4d00);color:#111}
 #row{display:flex;gap:10px;width:100%;max-width:380px}
 #row button{flex:1}
+#pp button{flex:1;padding:10px 4px;font-size:14px}#pp button.sel{background:#2b6cff;border-color:#2b6cff}
+#ball:disabled{opacity:.35}
 .hint{font-size:12px;color:#8b93b8;text-align:center;line-height:1.4}
 </style></head><body>
 <div id="app">
  <div id="conn">
   <h2>🎳 Bowling controller</h2>
   <input id="room" placeholder="Room name" autocapitalize="off" autocomplete="off">
+  <div id="pp" style="display:flex;gap:6px;margin:4px 0 8px"><button data-p="0">Shared phone</button><button data-p="1">Player 1</button><button data-p="2">Player 2</button></div>
   <button class="big" id="go">Connect</button>
   <div class="hint" id="cs" style="margin-top:12px">Type the same room name you opened on the game screen.</div>
  </div>
@@ -39,11 +42,17 @@ button.big{width:100%;background:#2b6cff;border-color:#2b6cff;font-weight:700}
 <script>
 const $=id=>document.getElementById(id);
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-let peer=null,conn=null,room='',fwd=null,calNext=false,lastT=0,still=0;
+let peer=null,conn=null,room='',fwd=null,calNext=false,lastT=0,still=0,myP=0,myTurn=true;
 try{const f=localStorage.getItem('bw-fwd');if(f!==null)fwd=+f}catch(e){}
 const q=new URLSearchParams(location.search).get('room');
 try{$('room').value=q||localStorage.getItem('bw-croom')||''}catch(e){$('room').value=q||''}
 
+const qp=new URLSearchParams(location.search).get('p');
+try{myP=+(qp||localStorage.getItem('bw-p')||0)}catch(e){myP=+qp||0}
+function selP(){document.querySelectorAll('#pp button').forEach(b=>b.classList.toggle('sel',+b.dataset.p===myP))}
+document.querySelectorAll('#pp button').forEach(b=>b.onclick=()=>{myP=+b.dataset.p;try{localStorage.setItem('bw-p',myP)}catch(e){}selP()});selP();
+function onTurn(m){myTurn=!m.np||m.np<2||myP===0||m.p===myP;ball.disabled=!myTurn||!!m.over;
+ if(m.over)status('Game over');else if(m.np>1)status(myTurn?(myP?'Your turn':'Player '+m.p+"'s turn")+'. Swing!':'Waiting for Player '+m.p+'...')}
 const send=o=>{try{conn&&conn.open&&conn.send(JSON.stringify(o))}catch(e){}};
 const status=t=>{$('st').textContent=t};
 
@@ -113,8 +122,9 @@ function open(){try{peer&&peer.destroy()}catch(e){}
  peer=new Peer();
  peer.on('error',e=>{$('cs').textContent=e.type==='peer-unavailable'?'Room not found. Open the room on the game screen first.':'Connection problem: '+e.type;setTimeout(()=>{if(!conn||!conn.open)open()},3000)});
  peer.on('open',()=>{conn=peer.connect('bowling-'+room+'-ctl',{reliable:true});
-  conn.on('open',()=>{$('conn').style.display='none';$('play').style.display='flex';status(fwd===null?'Connected. First swing calibrates: swing straight at the pins.':'Connected.')});
+  conn.on('open',()=>{send({t:'hi',p:myP});$('conn').style.display='none';$('play').style.display='flex';status(fwd===null?'Connected. First swing calibrates: swing straight at the pins.':'Connected.')});
   conn.on('data',d=>{try{const m=typeof d==='string'?JSON.parse(d):d;
+   if(m.t==='turn')onTurn(m);
    if(m.t==='fx'&&navigator.vibrate)navigator.vibrate(m.k==='strike'?[80,40,80,40,200]:m.k==='spare'?[80,40,120]:m.n?60:20);
    if(m.t==='fx')status(m.k==='strike'?'STRIKE!':m.k==='spare'?'Spare!':m.n+' pins')}catch(e){}});
   conn.on('close',()=>{status('Disconnected. Reconnecting...');$('play').style.display='none';$('conn').style.display='block';$('cs').textContent='Reconnecting...';setTimeout(open,1500)})})}
