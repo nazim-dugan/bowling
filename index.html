@@ -50,7 +50,7 @@ button:active{background:#33407a}
  <h3>Settings</h3>
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
  <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option></select></label>
- <label>Hook <select id="sHook"><option value="0">Off</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
+ <label>Hook (curve) <select id="sHook"><option value="0">Off (straight)</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
  <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. In 2-player mode you can share one phone, or each pick Player 1 / Player 2 on your own phone.</div>
 </div>
 
@@ -71,7 +71,7 @@ function coll(A,B,e){const dx=B.x-A.x,dd=B.d-A.d,dist=Math.hypot(dx,dd),R=A.r+B.
  if(rv>=0)return 0;const j=-(1+e)*rv/im;A.vx-=j*nx/A.m;A.vd-=j*nd/A.m;B.vx+=j*nx/B.m;B.vd+=j*nd/B.m;return -rv}
 function step(w,dt){w.t+=dt;const b=w.ball,ev=w.ev||(w.ev=[]);
  if(b&&b.active){if(!b.gutter&&Math.abs(b.x)>LANE_H){b.gutter=true;b.vx=0;b.x=Math.sign(b.x)*(LANE_H+.09);ev.push({k:'gut'})}
-  if(!b.gutter&&b.d>11.5)b.vx+=b.spin*1.6*dt;
+  if(!b.gutter&&b.d>6){const u=Math.min(1,(b.d-6)/8);b.vx+=b.spin*1.6*u*u*(3-2*u)*dt}
   if(!b.gutter)b.x+=b.vx*dt;b.d+=b.vd*dt;if(b.d>PIT){b.active=false;b.vx=b.vd=0;ev.push({k:'bpit'})}}
  const P=w.pins.filter(p=>p.alive);
  for(const p of P){if(p.out){p.tt+=dt;continue}
@@ -108,7 +108,7 @@ function afterRoll(m,knocked){const before=m.standing,strike=before===10&&knocke
 /*ENDLOGIC*/
 
 const $=id=>document.getElementById(id);
-const SET={gain:.2,hook:1};
+const SET={gain:.2,hook:0};
 try{Object.assign(SET,JSON.parse(localStorage.getItem('bw-set')||'{}'))}catch(e){}
 const saveSet=()=>{try{localStorage.setItem('bw-set',JSON.stringify(SET))}catch(e){}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

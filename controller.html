@@ -104,7 +104,7 @@ function up(e){if(e)e.preventDefault();if(!S.hold)return;S.hold=false;clearInter
  if(fwd===null||calNext){fwd=r.ang;calNext=false;try{localStorage.setItem('bw-fwd',fwd)}catch(x){}
   status('Calibrated. Now throw!');send({t:'cal'});if(navigator.vibrate)navigator.vibrate(40);return}
  const an=-wrap(r.ang-fwd)*180/Math.PI;
- const hk=Math.abs(r.g)<40?0:Math.max(-1,Math.min(1,r.g/300));
+ const hk=Math.abs(r.g)<120?0:Math.max(-1,Math.min(1,r.g/400));
  send({t:'throw',sp:r.sp,an,hk});status('Throw: '+r.sp.toFixed(1)+' m/s, '+an.toFixed(1)+'°');
  if(navigator.vibrate)navigator.vibrate(30)}
 ball.addEventListener('pointerdown',down);ball.addEventListener('pointerup',up);ball.addEventListener('pointercancel',up);
