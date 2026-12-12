@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Bowling controller</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#0d0f1a;color:#eef;font-family:system-ui,sans-serif;touch-action:none;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+#conn{width:100%;max-width:380px;text-align:center}
+input{font:inherit;background:#0b0e1f;color:#eef;border:1px solid #4a5588;border-radius:8px;padding:12px;width:100%;margin:8px 0;text-align:center}
+button{font:inherit;color:#eef;background:#232a4a;border:1px solid #4a5588;border-radius:10px;padding:12px 18px}
+button.big{width:100%;background:#2b6cff;border-color:#2b6cff;font-weight:700}
+#play{display:none;width:100%;flex:1;flex-direction:column;align-items:center;justify-content:space-between}
+#st{font-size:15px;color:#aab;text-align:center;min-height:42px}
+#pw{width:80%;height:12px;border:1px solid #556;border-radius:6px;overflow:hidden}
+#pw i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cd37b,#ffd24a,#e5533d)}
+#ball{width:min(62vw,52vh);height:min(62vw,52vh);border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#5b8cff,#1b3fa0 60%,#0c1b52);font-size:22px;font-weight:800;box-shadow:0 10px 30px #0008}
+#ball.on{background:radial-gradient(circle at 35% 30%,#ffe27a,#e5a21a 60%,#7a4d00);color:#111}
+#row{display:flex;gap:10px;width:100%;max-width:380px}
+#row button{flex:1}
+.hint{font-size:12px;color:#8b93b8;text-align:center;line-height:1.4}
+</style></head><body>
+<div id="app">
+ <div id="conn">
+  <h2>🎳 Bowling controller</h2>
+  <input id="room" placeholder="Room name" autocapitalize="off" autocomplete="off">
+  <button class="big" id="go">Connect</button>
+  <div class="hint" id="cs" style="margin-top:12px">Type the same room name you opened on the game screen.</div>
+ </div>
+ <div id="play">
+  <div id="st">Connected</div>
+  <div id="pw"><i></i></div>
+  <button id="ball">HOLD<br>BALL</button>
+  <div id="row"><button id="l">◀</button><button id="cal">Calibrate</button><button id="r">▶</button></div>
+  <div class="hint">Hold the ball button, swing like a bowling arm with the phone top pointing at the pins, and let go of the button at the release point. A twist of the wrist adds hook.</div>
+ </div>
+</div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let peer=null,conn=null,room='',fwd=null,calNext=false,lastT=0,still=0;
+try{const f=localStorage.getItem('bw-fwd');if(f!==null)fwd=+f}catch(e){}
+const q=new URLSearchParams(location.search).get('room');
+try{$('room').value=q||localStorage.getItem('bw-croom')||''}catch(e){$('room').value=q||''}
+
+const send=o=>{try{conn&&conn.open&&conn.send(JSON.stringify(o))}catch(e){}};
+const status=t=>{$('st').textContent=t};
+
+/* ---- sensor maths: device frame -> world frame (W3C order Rz(alpha) Rx(beta) Ry(gamma)) ---- */
+let Rm=[1,0,0,0,1,0,0,0,1];
+function setOri(a,b,g){const d=Math.PI/180;a*=d;b*=d;g*=d;
+ const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+ const m=[[cg,0,sg],[sb*sg,cb,-sb*cg],[-cb*sg,sb,cb*cg]];
+ Rm=[ca*m[0][0]-sa*m[1][0],ca*m[0][1]-sa*m[1][1],ca*m[0][2]-sa*m[1][2],
+     sa*m[0][0]+ca*m[1][0],sa*m[0][1]+ca*m[1][1],sa*m[0][2]+ca*m[1][2],
+     m[2][0],m[2][1],m[2][2]]}
+const toWorld=(x,y,z)=>[Rm[0]*x+Rm[1]*y+Rm[2]*z,Rm[3]*x+Rm[4]*y+Rm[5]*z,Rm[6]*x+Rm[7]*y+Rm[8]*z];
+
+/* ---- swing tracking: integrate horizontal acceleration while the ball button is held ---- */
+const S={hold:false,v:[0,0],hist:[],still:0};
+function onSample(t,dt,wx,wy,gy){if(!S.hold)return;
+ S.v[0]+=wx*dt;S.v[1]+=wy*dt;const k=Math.exp(-dt/2);S.v[0]*=k;S.v[1]*=k;
+ if(Math.hypot(wx,wy)<.6){S.still+=dt;if(S.still>.15)S.v[0]=S.v[1]=0}else S.still=0;
+ S.hist.push({t,vx:S.v[0],vy:S.v[1],g:gy});while(S.hist.length&&t-S.hist[0].t>.35)S.hist.shift()}
+function release(){const h=S.hist;if(!h.length)return null;let best=h[0],bs=0;
+ for(const q of h){const s=Math.hypot(q.vx,q.vy);if(s>bs){bs=s;best=q}}
+ const sel=h.filter(q=>Math.hypot(q.vx,q.vy)>bs*.7);const g=sel.reduce((a,q)=>a+q.g,0)/sel.length;
+ return{sp:bs,ang:Math.atan2(best.vy,best.vx),g}}
+const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
+
+function onMotion(e){const t=performance.now()/1000;let dt=t-lastT;lastT=t;if(dt<=0||dt>.1)dt=.016;
+ const rr=e.rotationRate||{};let w;
+ const a=e.acceleration;
+ if(a&&a.x!==null){let s=IOS?-1:1;w=toWorld(a.x*s,a.y*s,a.z*s)}
+ else{const g=e.accelerationIncludingGravity;if(!g||g.x===null)return;const s=IOS?-1:1;w=toWorld(g.x*s,g.y*s,g.z*s);w[2]-=9.80665}
+ onSample(t,dt,w[0],w[1],rr.gamma||0)}
+function onOri(e){if(e.alpha===null)return;setOri(e.alpha,e.beta,e.gamma)}
+
+/* ---- ball button ---- */
+const ball=$('ball');let pwTimer=null;
+function down(e){e.preventDefault();try{ball.setPointerCapture(e.pointerId)}catch(x){}
+ if(S.hold)return;S.hold=true;S.v=[0,0];S.hist=[];S.still=0;ball.classList.add('on');ball.innerHTML='RELEASE<br>TO THROW';
+ send({t:'hold',on:1});pwTimer=setInterval(()=>{send({t:'pw',v:Math.hypot(S.v[0],S.v[1])});$('pw').firstChild.style.width=Math.min(100,Math.hypot(S.v[0],S.v[1])/6*100)+'%'},80)}
+function up(e){if(e)e.preventDefault();if(!S.hold)return;S.hold=false;clearInterval(pwTimer);
+ ball.classList.remove('on');ball.innerHTML='HOLD<br>BALL';$('pw').firstChild.style.width='0';send({t:'hold',on:0});
+ const r=release();
+ if(!r||r.sp<1.2){status('Too soft. Swing it!');return}
+ if(fwd===null||calNext){fwd=r.ang;calNext=false;try{localStorage.setItem('bw-fwd',fwd)}catch(x){}
+  status('Calibrated. Now throw!');send({t:'cal'});if(navigator.vibrate)navigator.vibrate(40);return}
+ const an=-wrap(r.ang-fwd)*180/Math.PI;
+ const hk=Math.abs(r.g)<40?0:Math.max(-1,Math.min(1,r.g/300));
+ send({t:'throw',sp:r.sp,an,hk});status('Throw: '+r.sp.toFixed(1)+' m/s, '+an.toFixed(1)+'°');
+ if(navigator.vibrate)navigator.vibrate(30)}
+ball.addEventListener('pointerdown',down);ball.addEventListener('pointerup',up);ball.addEventListener('pointercancel',up);
+$('l').onclick=()=>send({t:'mv',d:-1});$('r').onclick=()=>send({t:'mv',d:1});
+$('cal').onclick=()=>{calNext=true;status('Calibrate: hold the ball, swing straight at the pins, release.')};
+
+/* ---- connection ---- */
+async function connect(){
+ const n=$('room').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');if(!n){$('cs').textContent='Type a room name first.';return}
+ room=n;try{localStorage.setItem('bw-croom',n)}catch(e){}
+ try{const ps=[];
+  if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)ps.push(DeviceMotionEvent.requestPermission());
+  if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)ps.push(DeviceOrientationEvent.requestPermission());
+  const rs=await Promise.all(ps);if(rs.some(r=>r!=='granted')){$('cs').textContent='Motion access was denied. Allow it in the browser settings.';return}}
+ catch(e){$('cs').textContent='Could not get motion access: '+e;return}
+ addEventListener('devicemotion',onMotion);addEventListener('deviceorientation',onOri);
+ try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}
+ if(typeof Peer==='undefined'){$('cs').textContent='This needs internet (PeerJS).';return}
+ $('cs').textContent='Connecting...';open()}
+function open(){try{peer&&peer.destroy()}catch(e){}
+ peer=new Peer();
+ peer.on('error',e=>{$('cs').textContent=e.type==='peer-unavailable'?'Room not found. Open the room on the game screen first.':'Connection problem: '+e.type;setTimeout(()=>{if(!conn||!conn.open)open()},3000)});
+ peer.on('open',()=>{conn=peer.connect('bowling-'+room+'-ctl',{reliable:true});
+  conn.on('open',()=>{$('conn').style.display='none';$('play').style.display='flex';status(fwd===null?'Connected. First swing calibrates: swing straight at the pins.':'Connected.')});
+  conn.on('data',d=>{try{const m=typeof d==='string'?JSON.parse(d):d;
+   if(m.t==='fx'&&navigator.vibrate)navigator.vibrate(m.k==='strike'?[80,40,80,40,200]:m.k==='spare'?[80,40,120]:m.n?60:20);
+   if(m.t==='fx')status(m.k==='strike'?'STRIKE!':m.k==='spare'?'Spare!':m.n+' pins')}catch(e){}});
+  conn.on('close',()=>{status('Disconnected. Reconnecting...');$('play').style.display='none';$('conn').style.display='block';$('cs').textContent='Reconnecting...';setTimeout(open,1500)})})}
+$('go').onclick=connect;
+</script></body></html>

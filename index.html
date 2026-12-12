@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Phone Bowling</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0d0f1a;color:#eef;font-family:system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#sb{position:fixed;top:0;left:0;right:0;display:flex;gap:2px;padding:6px;overflow-x:auto;background:linear-gradient(#000b,#0000)}
+.fr{flex:1 0 54px;background:#14182acc;border:1px solid #3a4268;border-radius:4px;text-align:center;font-size:12px}
+.fr.cur{border-color:#ffd24a;box-shadow:0 0 8px #ffd24a66}
+.fr .n{color:#8b93b8;font-size:10px}.fr .r{display:flex;justify-content:flex-end;gap:1px;padding:0 2px;min-height:17px}
+.fr .r b{min-width:15px;border:1px solid #3a4268;font-weight:600;font-size:12px;line-height:15px}
+.fr .s{font-size:15px;font-weight:700;padding:2px 0 3px;min-height:23px}
+#hud{position:fixed;left:0;right:0;top:92px;text-align:center;pointer-events:none}
+#info{font-size:13px;color:#aab}
+#msg{font-size:44px;font-weight:800;letter-spacing:2px;color:#ffd24a;text-shadow:0 2px 12px #000;min-height:56px}
+#pwr{position:fixed;left:50%;bottom:76px;width:min(320px,70vw);height:14px;transform:translateX(-50%);background:#0008;border:1px solid #556;border-radius:8px;overflow:hidden;display:none}
+#pwr i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cd37b,#ffd24a,#e5533d)}
+#bar{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:center;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+button,select,input{font:inherit}
+button{background:#232a4a;color:#eef;border:1px solid #4a5588;border-radius:8px;padding:9px 14px}
+button:active{background:#33407a}
+.panel{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:min(440px,94vw);background:#10142aee;border:1px solid #4a5588;border-radius:12px;padding:14px;font-size:14px;max-height:60vh;overflow:auto}
+.panel[hidden]{display:none}.panel h3{margin:0 0 8px;font-size:15px}
+.panel label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}
+.panel input[type=text]{background:#0b0e1f;color:#eef;border:1px solid #4a5588;border-radius:6px;padding:7px;width:150px}
+.panel code{display:block;word-break:break-all;background:#0b0e1f;padding:6px;border-radius:6px;margin-top:6px;font-size:12px}
+.small{color:#9aa3cc;font-size:12px;line-height:1.4}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="sb"></div>
+<div id="hud"><div id="info"></div><div id="msg"></div></div>
+<div id="pwr"><i></i></div>
+<div id="bar"><button id="bph">📱 Phone</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
+
+<div class="panel" id="pph" hidden>
+ <h3>📱 Phone controller</h3>
+ <label>Room name <input type="text" id="ctn" placeholder="e.g. myroom" autocapitalize="off"></label>
+ <button id="cto">Open room</button>
+ <div class="small" id="ctt" style="margin-top:8px">Pick a room name and open it, then open the link below on the phone.</div>
+ <code id="ctu"></code>
+ <div class="small" style="margin-top:8px">Without a phone: drag upward on the lane to throw, ←/→ to move the ball, Space for a straight test throw.</div>
+</div>
+
+<div class="panel" id="pst" hidden>
+ <h3>Settings</h3>
+ <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
+ <label>Hook <select id="sHook"><option value="0">Off</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
+ <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted.</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+/*LOGIC*/
+const BR=.108,BM=6.4,PR=.057,PM=1.55,LANE_H=.53,PIT=19.6,LEN=18.29;
+function pinSpots(){const a=[];for(let r=0;r<4;r++)for(let i=0;i<=r;i++)a.push({x:(i-r/2)*.305,d:LEN+r*.264});return a}
+function newWorld(){const spots=pinSpots();return{spots,t:0,ball:null,pins:spots.map((s,i)=>({id:i,x:s.x,d:s.d,vx:0,vd:0,r:PR,m:PM,fallen:false,out:false,alive:true,tt:0,ax:0,ad:1}))}}
+function rackAll(w){w.pins.forEach((p,i)=>{const s=w.spots[i];Object.assign(p,{r:PR,x:s.x,d:s.d,vx:0,vd:0,fallen:false,out:false,alive:true,tt:0,ax:0,ad:1})});w.ball=null;w.t=0}
+function respot(w){w.pins.forEach((p,i)=>{if(p.alive&&!p.fallen&&!p.out){const s=w.spots[i];p.x=s.x;p.d=s.d;p.vx=p.vd=0}else{p.alive=false}});w.ball=null;w.t=0}
+function throwBall(w,o){const a=o.ang*Math.PI/180;w.t=0;w.ball={x:o.x0,d:0,vx:o.speed*Math.sin(a),vd:o.speed*Math.cos(a),r:BR,m:BM,spin:o.spin||0,gutter:false,active:true}}
+function fall(p,dx,dd){if(p.fallen)return;p.fallen=true;p.r=.095;p.tt=0;const n=Math.hypot(dx,dd);if(n>1e-6){p.ax=dx/n;p.ad=dd/n}else{p.ax=0;p.ad=1}}
+function coll(A,B,e){const dx=B.x-A.x,dd=B.d-A.d,dist=Math.hypot(dx,dd),R=A.r+B.r;if(dist>=R||dist<1e-9)return 0;
+ const nx=dx/dist,nd=dd/dist,rv=(B.vx-A.vx)*nx+(B.vd-A.vd)*nd,ov=R-dist,im=1/A.m+1/B.m;
+ A.x-=nx*ov*(1/A.m)/im;A.d-=nd*ov*(1/A.m)/im;B.x+=nx*ov*(1/B.m)/im;B.d+=nd*ov*(1/B.m)/im;
+ if(rv>=0)return 0;const j=-(1+e)*rv/im;A.vx-=j*nx/A.m;A.vd-=j*nd/A.m;B.vx+=j*nx/B.m;B.vd+=j*nd/B.m;return -rv}
+function step(w,dt){w.t+=dt;const b=w.ball;
+ if(b&&b.active){if(!b.gutter&&Math.abs(b.x)>LANE_H){b.gutter=true;b.vx=0;b.x=Math.sign(b.x)*(LANE_H+.09)}
+  if(!b.gutter&&b.d>11.5)b.vx+=b.spin*1.6*dt;
+  if(!b.gutter)b.x+=b.vx*dt;b.d+=b.vd*dt;if(b.d>PIT){b.active=false;b.vx=b.vd=0}}
+ const P=w.pins.filter(p=>p.alive);
+ for(const p of P){if(p.out){p.tt+=dt;continue}
+  p.x+=p.vx*dt;p.d+=p.vd*dt;const sp=Math.hypot(p.vx,p.vd);
+  if(sp>0){const ns=Math.max(0,sp-(p.fallen?4:7)*dt),k=ns/sp;p.vx*=k;p.vd*=k}
+  if(p.fallen)p.tt+=dt;
+  if(p.d>19.4||Math.abs(p.x)>LANE_H+.03){p.out=true;p.fallen=true;p.tt=0;p.vx=p.vd=0}}
+ if(b&&b.active&&!b.gutter)for(const p of P){if(p.out)continue;const ap=coll(b,p,.55);if(ap>.2)fall(p,p.vx,p.vd)}
+ for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],c=P[j];if(a.out||c.out)continue;
+  const ap=coll(a,c,.5);if(ap>.2){if(!a.fallen)fall(a,a.vx||a.x-c.x,a.vd||a.d-c.d);if(!c.fallen)fall(c,c.vx||c.x-a.x,c.vd||c.d-a.d)}}}
+function settled(w){if(w.ball&&w.ball.active)return false;if(w.t>12)return true;return w.pins.every(p=>!p.alive||p.out||Math.hypot(p.vx,p.vd)<.03)}
+function downCount(w){return w.pins.filter(p=>p.alive&&(p.fallen||p.out)).length}
+function standingCount(w){return w.pins.filter(p=>p.alive&&!p.fallen&&!p.out).length}
+function scoreGame(r){const fr=[];let i=0,cum=0,ok=true;
+ for(let f=0;f<10;f++){const a=r[i],b=r[i+1],c=r[i+2];let rolls=[],pts=null;
+  if(a===undefined){fr.push({r:[],s:null});ok=false;continue}
+  if(f<9){if(a===10){rolls=[10];pts=(b!==undefined&&c!==undefined)?10+b+c:null;i+=1}
+   else{rolls=b===undefined?[a]:[a,b];pts=b===undefined?null:(a+b===10?(c!==undefined?10+c:null):a+b);i+=2}}
+  else{rolls=r.slice(i,i+3);const need=(a===10||(b!==undefined&&a+b===10))?3:2;pts=rolls.length>=need?rolls.reduce((s,x)=>s+x,0):null;i+=3}
+  if(pts===null)ok=false;if(ok){cum+=pts;fr.push({r:rolls,s:cum})}else fr.push({r:rolls,s:null})}
+ return fr}
+function symbols(rolls,f){const out=[];let fresh=true,prev=0;
+ for(const v of rolls){if(fresh){out.push(v===10?'X':v===0?'-':String(v));if(v===10)fresh=(f===9);else{fresh=false;prev=v}if(v===10&&f===9)fresh=true}
+  else{out.push(prev+v===10?'/':v===0?'-':String(v));fresh=(f===9&&prev+v===10)}}
+ if(f<9&&out.length===1&&out[0]==='X')return['','X'];return out}
+function newMatch(){return{rolls:[],frame:0,ball:0,standing:10,over:false}}
+function afterRoll(m,knocked){const before=m.standing,strike=before===10&&knocked===10,spare=before<10&&knocked===before;
+ m.rolls.push(knocked);m.standing=before-knocked;let reset=false;
+ if(m.frame<9){if(m.ball===0&&knocked===10){m.frame++;reset=true}else if(m.ball===0){m.ball=1}else{m.frame++;m.ball=0;reset=true}if(reset)m.ball=0}
+ else{const k=m.ball,r10=m.rolls.slice(m.rolls.length-(k+1));if(m.standing===0){reset=true;m.standing=10}m.ball++;
+  if(m.ball===3)m.over=true;else if(m.ball===2&&!(r10[0]===10||r10[0]+r10[1]===10))m.over=true}
+ if(reset&&m.frame<9)m.standing=10;if(m.frame>9)m.over=true;
+ return{strike,spare,reset,over:m.over}}
+/*ENDLOGIC*/
+
+const $=id=>document.getElementById(id);
+const SET={gain:.2,hook:1};
+try{Object.assign(SET,JSON.parse(localStorage.getItem('bw-set')||'{}'))}catch(e){}
+const saveSet=()=>{try{localStorage.setItem('bw-set',JSON.stringify(SET))}catch(e){}};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- 3D scene ---------- */
+const cv=$('c'),R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0d0f1a);scene.fog=new THREE.Fog(0x0d0f1a,16,42);
+const cam=new THREE.PerspectiveCamera(52,1,.05,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0x334466,.85));
+const dl=new THREE.DirectionalLight(0xfff2dd,.8);dl.position.set(1,6,6);scene.add(dl);
+const spot=new THREE.PointLight(0xffeedd,1.1,9);spot.position.set(0,2.6,-18.2);scene.add(spot);
+const M=(c,r=.5,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function box(w,h,len,mat,x,y,dc){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,len),mat);m.position.set(x,y,-dc);scene.add(m);return m}
+box(1.06,.1,23.5,M(0xd8ac6c,.3),0,-.05,7.75);
+for(const s of[-1,1])box(.235,.06,23.5,M(0x1b1b24,.6),s*.6475,-.08,7.75);
+box(7,.05,26,M(0x1c1f30,.9),0,-.3,8);
+box(1.7,.6,2.6,M(0x050507,1),0,-.45,20.9);
+box(5,3,.2,M(0x0a0a10,1),0,1,22.3);
+box(1.06,.006,.05,M(0xb22222,.4),0,.003,0);
+for(let i=-3;i<=3;i++){const a=box(.035,.004,.035,M(0x4a2f12,.5),i*.1325,.004,4.6+Math.abs(i)*.0);a.rotation.y=Math.PI/4}
+const pinGeo=new THREE.LatheGeometry([[0,0],[.025,0],[.03,.02],[.045,.08],[.057,.13],[.05,.19],[.037,.25],[.03,.3],[.036,.33],[.04,.355],[.035,.375],[0,.38]].map(p=>new THREE.Vector2(p[0],p[1])),14);
+const pinMat=M(0xf4f4f0,.25,.05),stripe=M(0xcc2222,.4);
+const pinMesh=W0=>{const g=new THREE.Group(),b=new THREE.Mesh(pinGeo,pinMat);g.add(b);
+ for(const y of[.255,.285]){const s=new THREE.Mesh(new THREE.CylinderGeometry(.0355,.0355,.011,14),stripe);s.position.y=y;g.add(s)}scene.add(g);return g};
+const W=newWorld();const pinG=W.pins.map(pinMesh);
+const ballG=new THREE.Group(),ballM=new THREE.Mesh(new THREE.SphereGeometry(BR,24,18),M(0x2255cc,.15,.35));ballG.add(ballM);
+for(const[hx,hy,hz]of[[0,.1,.03],[.028,.095,-.02],[-.028,.095,-.02]]){const h=new THREE.Mesh(new THREE.SphereGeometry(.014,8,6),M(0x050510,.9));h.position.set(hx,hy,hz);ballG.add(h)}
+scene.add(ballG);
+function resize(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+/* ---------- game state ---------- */
+let match=newMatch(),state='aim',startX=0,hold=false,power=0,settleT=0,sweepT=0,msgT=0;
+const sbEl=$('sb');
+for(let f=0;f<10;f++){const d=document.createElement('div');d.className='fr';d.style.flex=f===9?'1.4 0 76px':'';sbEl.appendChild(d)}
+function drawScore(){const fr=scoreGame(match.rolls);[...sbEl.children].forEach((d,f)=>{
+ const sy=symbols(fr[f].r,f);const n=f===9?3:2;let cells='';
+ const pad=f===9?sy.concat(['','','']).slice(0,3):(sy.length===2?sy:[...Array(2-sy.length).fill(''),...sy]);
+ for(const s of pad)cells+='<b>'+s+'</b>';
+ d.innerHTML='<div class="n">'+(f+1)+'</div><div class="r">'+cells+'</div><div class="s">'+(fr[f].s===null?'':fr[f].s)+'</div>';
+ d.classList.toggle('cur',!match.over&&f===match.frame)});
+ const t=scoreGame(match.rolls).map(x=>x.s).filter(x=>x!==null);
+ $('info').textContent=match.over?'Game over — total '+(t.length?t[t.length-1]:0):'Frame '+(match.frame+1)+' · ball '+(match.ball+1);}
+function say(t,ms=1800){$('msg').textContent=t;msgT=ms/1000}
+function syncPins(){W.pins.forEach((p,i)=>{const g=pinG[i];g.visible=p.alive&&!(p.out&&p.tt>.45);g.position.set(p.x,0,-p.d);
+ let tilt=0;if(p.fallen)tilt=Math.min(1,p.tt/.35)*Math.PI/2;
+ if(tilt>0){g.quaternion.setFromAxisAngle(new THREE.Vector3(p.ad*-1,0,-p.ax).normalize(),tilt);g.position.y=Math.sin(tilt)*PR}else g.quaternion.identity()})}
+function rack(){rackAll(W);syncPins()}
+const camPos=new THREE.Vector3(0,1.4,2.6),camLook=new THREE.Vector3(0,.2,-12);
+function updateCamera(dt){let tp,tl;const b=W.ball;
+ if(state==='aim'||!b){tp=new THREE.Vector3(startX*.5,1.35,2.6);tl=new THREE.Vector3(0,.15,-12)}
+ else{const cd=Math.min(b.d-1.8,15.2);tp=new THREE.Vector3(b.x*.4,.85,-cd);tl=new THREE.Vector3(b.x*.4,.12,-Math.min(b.d+5.5,19.3))}
+ const k=1-Math.exp(-5*dt);camPos.lerp(tp,k);camLook.lerp(tl,k);cam.position.copy(camPos);cam.lookAt(camLook)}
+function syncBall(dt){const b=W.ball;
+ if(state==='aim'){ballG.visible=true;ballG.position.set(startX,BR,-.15);return}
+ if(!b){ballG.visible=false;return}
+ ballG.visible=b.d<PIT-.1;ballG.position.set(b.x,b.gutter?BR-.1:BR,-b.d);ballG.rotation.x-=b.vd*dt/BR}
+
+/* ---------- throwing / flow ---------- */
+function doThrow(o){if(state!=='aim'||match.over)return;
+ const ang=clamp(o.ang,-8,8);
+ throwBall(W,{x0:startX,speed:clamp(o.speed,3.5,11.5),ang,spin:clamp(o.spin||0,-1,1)*SET.hook});
+ state='roll';hold=false;$('pwr').style.display='none';say('')}
+function finishRoll(){const knocked=downCount(W),gut=W.ball&&W.ball.gutter;
+ const r=afterRoll(match,knocked);drawScore();
+ let t=r.strike?'STRIKE!':r.spare?'SPARE!':knocked===0?(gut?'Gutter ball':'Miss'):knocked+(knocked===1?' pin':' pins');
+ if(match.over)t+=' · game over';say(t,2200);
+ sendPhone({t:'fx',k:r.strike?'strike':r.spare?'spare':'pins',n:knocked,over:match.over});
+ state='sweep';sweepT=1.8;window.__nextReset=r.reset}
+function afterSweep(){if(window.__nextReset)rack();else respot(W),syncPins();
+ W.ball=null;state='aim';if(match.over)say('Game over — press New game',999)}
+function newGame(){match=newMatch();rack();state='aim';startX=0;say('');drawScore()}
+function moveStart(d){startX=clamp(startX+d,-.42,.42)}
+
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(state==='roll'||state==='settle'){const n=Math.ceil(dt/(1/240));for(let i=0;i<n;i++)step(W,dt/n);
+  if(state==='roll'&&!W.ball.active){state='settle';settleT=0}
+  if(state==='settle'){settleT+=dt;if(settled(W)||settleT>7)finishRoll()}}
+ else if(state==='sweep'){sweepT-=dt;for(const p of W.pins)if(p.alive&&p.out)p.tt+=dt;if(sweepT<=0)afterSweep()}
+ if(msgT>0){msgT-=dt;if(msgT<=0&&!(match.over&&state==='aim'))$('msg').textContent=''}
+ syncPins();syncBall(dt);updateCamera(dt);
+ if(hold&&state==='aim'){$('pwr').style.display='block';$('pwr').firstChild.style.width=clamp(power/6,0,1)*100+'%'}
+ R.render(scene,cam);requestAnimationFrame(loop)}
+
+/* ---------- inputs without a phone ---------- */
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')moveStart(-.03);else if(e.key==='ArrowRight')moveStart(.03);
+ else if(e.key===' '){e.preventDefault();doThrow({speed:7.5,ang:0,spin:0})}});
+let drag=null;
+cv.addEventListener('pointerdown',e=>{drag=[{t:e.timeStamp,x:e.clientX,y:e.clientY}]});
+cv.addEventListener('pointermove',e=>{if(drag){drag.push({t:e.timeStamp,x:e.clientX,y:e.clientY});if(drag.length>12)drag.shift()}});
+addEventListener('pointerup',e=>{if(!drag)return;const a=drag[0],b=drag[drag.length-1];drag=null;if(!a||!b)return;
+ const dt=(b.t-a.t)/1000,dy=a.y-b.y,dx=b.x-a.x;if(dt<=0||dy<20)return;
+ const vy=dy/dt,sp=3+vy/260;doThrow({speed:sp,ang:Math.atan2(dx,dy)*180/Math.PI*.4,spin:0})});
+
+/* ---------- phone link (same PeerJS room pattern as Bronco Drive) ---------- */
+const CTP={peer:null,conn:null};
+const ctlStat=t=>{$('ctt').textContent=t};
+const sendPhone=m=>{try{CTP.conn&&CTP.conn.open&&CTP.conn.send(JSON.stringify(m))}catch(e){}};
+function ctlClose(){try{CTP.conn&&CTP.conn.close();CTP.peer&&CTP.peer.destroy()}catch(e){}CTP.peer=CTP.conn=null}
+function fromPhone(m){switch(m.t){
+ case'hold':hold=!!m.on&&state==='aim';power=0;if(!hold)$('pwr').style.display='none';break;
+ case'pw':power=+m.v||0;break;
+ case'mv':moveStart((m.d||0)*.03);break;
+ case'cal':say('Phone calibrated',1500);break;
+ case'throw':doThrow({speed:2.5+(+m.sp||0)*1.5,ang:(+m.an||0)*SET.gain,spin:+m.hk||0});break}}
+function ctlOpen(){
+ if(typeof Peer==='undefined'){ctlStat('This needs internet and the PeerJS library, which is not available here.');return}
+ const n=$('ctn').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');if(!n){ctlStat('Type a room name first.');return}
+ try{localStorage.setItem('bw-room',n)}catch(e){}
+ ctlClose();const peer=CTP.peer=new Peer('bowling-'+n+'-ctl');ctlStat('Opening...');
+ peer.on('error',e=>ctlStat(e.type==='unavailable-id'?'That room name is already in use. Pick another one.':'Connection problem: '+e.type));
+ peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+ peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');$('ctu').textContent=new URL('bowling-controller.html',location.href).href+'?room='+n});
+ peer.on('connection',c=>{if(CTP.conn&&CTP.conn!==c)try{CTP.conn.close()}catch(e){}CTP.conn=c;
+  c.on('open',()=>{ctlStat('\u{1F4F1} Phone connected');say('Phone connected',1500)});
+  c.on('data',d=>{try{fromPhone(typeof d==='string'?JSON.parse(d):d)}catch(e){}});
+  c.on('close',()=>{if(CTP.conn===c){CTP.conn=null;hold=false;ctlStat('Phone disconnected')}})})}
+$('cto').onclick=ctlOpen;
+try{$('ctn').value=localStorage.getItem('bw-room')||''}catch(e){}
+
+/* ---------- UI ---------- */
+const toggle=(a,b)=>{a.hidden=!a.hidden;if(!a.hidden)b.hidden=true};
+$('bph').onclick=()=>toggle($('pph'),$('pst'));$('bst').onclick=()=>toggle($('pst'),$('pph'));$('bnew').onclick=newGame;
+$('sGain').value=SET.gain;$('sHook').value=String(SET.hook);
+$('sGain').oninput=e=>{SET.gain=+e.target.value;saveSet()};$('sHook').onchange=e=>{SET.hook=+e.target.value;saveSet()};
+rack();drawScore();say('Open 📱 Phone to connect',3000);requestAnimationFrame(loop);
+</script></body></html>
