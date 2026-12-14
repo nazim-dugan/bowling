@@ -20,6 +20,14 @@
 #msg{font-size:44px;font-weight:800;letter-spacing:2px;color:#ffd24a;text-shadow:0 2px 12px #000;min-height:56px}
 #pwr{position:fixed;left:50%;bottom:76px;width:min(320px,70vw);height:14px;transform:translateX(-50%);background:#0008;border:1px solid #556;border-radius:8px;overflow:hidden;display:none}
 #pwr i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cd37b,#ffd24a,#e5533d)}
+#lc{position:fixed;left:0;right:0;bottom:96px;display:flex;gap:10px;justify-content:center;align-items:center;padding:0 10px;touch-action:none}
+#lc[hidden]{display:none}
+#lc button{height:58px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#lcL,#lcR{width:58px;font-size:22px}
+#lcH{flex:1;max-width:280px;font-size:16px;font-weight:700;background:#245c42;border-color:#4cd37b}
+#lcH.on{background:#b3392b;border-color:#ff8a6a}
+#lcA{position:fixed;left:50%;bottom:162px;width:min(240px,55vw);height:6px;transform:translateX(-50%);background:#0008;border:1px solid #556;border-radius:4px;display:none}
+#lcA i{position:absolute;top:-5px;left:50%;width:5px;height:14px;margin-left:-2px;background:#ffd24a;border-radius:2px}
 #bar{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:center;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 button,select,input{font:inherit}
 button{background:#232a4a;color:#eef;border:1px solid #4a5588;border-radius:8px;padding:9px 14px}
@@ -35,6 +43,8 @@ button:active{background:#33407a}
 <div id="sb"></div>
 <div id="hud"><div id="info"></div><div id="msg"></div></div>
 <div id="pwr"><i></i></div>
+<div id="lcA"><i></i></div>
+<div id="lc" hidden><button id="lcL">◀</button><button id="lcH">Hold · swing · release</button><button id="lcR">▶</button></div>
 <div id="bar"><button id="bph">📱 Phone</button><button id="bsn">🔊</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
 
 <div class="panel" id="pph" hidden>
@@ -51,6 +61,7 @@ button:active{background:#33407a}
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
  <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option></select></label>
  <label>Hook (curve) <select id="sHook"><option value="0">Off (straight)</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
+ <label>On-phone tilt <select id="sTilt"><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
  <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. In 2-player mode you can share one phone, or each pick Player 1 / Player 2 on your own phone.</div>
 </div>
 
@@ -372,8 +383,8 @@ addEventListener('pointerup',e=>{if(!drag)return;const a=drag[0],b=drag[drag.len
 /* ---------- phone link (same PeerJS room pattern as Bronco Drive) ---------- */
 const ctlStat=t=>{$('ctt').textContent=t};
 const phoneCount=()=>CTP.conns.filter(k=>k.c.open).length;
-function refreshStat(){const n=phoneCount();ctlStat(n?'\u{1F4F1} '+n+' phone'+(n>1?'s':'')+' connected':'Waiting for the phone. Enter the room name there.')}
-function ctlClose(){try{CTP.conns.forEach(k=>k.c.close());CTP.peer&&CTP.peer.destroy()}catch(e){}CTP.peer=null;CTP.conns=[]}
+function refreshStat(){const n=phoneCount();ctlStat(n?'\u{1F4F1} '+n+' phone'+(n>1?'s':'')+' connected':'Waiting for the phone. Enter the room name there.');updateLocalCtl()}
+function ctlClose(){try{CTP.conns.forEach(k=>k.c.close());CTP.peer&&CTP.peer.destroy()}catch(e){}CTP.peer=null;CTP.conns=[];updateLocalCtl()}
 const allowed=k=>NP<2||!k.slot||k.slot===cur+1;
 function fromPhone(m,k){
  if(m.t==='hi'){k.slot=+m.p||0;for(const o of CTP.conns.slice())if(o!==k&&o.slot===k.slot){try{o.c.close()}catch(e){}CTP.conns=CTP.conns.filter(x=>x!==o)}
@@ -400,14 +411,60 @@ function ctlOpen(){
 $('cto').onclick=ctlOpen;
 try{$('ctn').value=localStorage.getItem('bw-room')||''}catch(e){}
 
+
+/* ---------- built-in controller: this phone is its own controller when no other phone is linked ---------- */
+const LC={down:false,holding:false,sensor:false,asked:false,gx:0,gy:0,roll:0,roll0:0,buf:[],ramp:0,rampT:null,mvT:null};
+const isTouchy=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||'ontouchstart' in window;
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const localWanted=()=>isTouchy&&phoneCount()===0;
+function updateLocalCtl(){const w=localWanted();$('lc').hidden=!w;
+ if(!w&&LC.holding){LC.holding=false;hold=false;clearInterval(LC.rampT);$('lcH').classList.remove('on');$('lcA').style.display='none';$('pwr').style.display='none'}}
+/* tilt of the phone like a steering wheel, in screen coordinates (degrees, + = tilted right) */
+function rollOf(ax,ay,ang){let sx,sy;
+ if(ang===90){sx=-ay;sy=ax}else if(ang===270||ang===-90){sx=ay;sy=-ax}else if(ang===180){sx=-ax;sy=-ay}else{sx=ax;sy=ay}
+ return Math.atan2(-sx,sy)*180/Math.PI*(SET.tilt||1)}
+function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null||a.y==null)return;LC.sensor=true;
+ const s=isIOS?-1:1,k=.25;LC.gx+=(a.x*s-LC.gx)*k;LC.gy+=(a.y*s-LC.gy)*k;
+ const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;LC.roll=rollOf(LC.gx,LC.gy,ang);
+ const l=e.acceleration;let m;
+ if(l&&l.x!=null)m=Math.hypot(l.x,l.y,l.z);else m=Math.abs(Math.hypot(a.x,a.y,a.z||0)-9.81);
+ const t=performance.now();LC.buf.push({t,m});while(LC.buf.length&&t-LC.buf[0].t>800)LC.buf.shift();
+ if(LC.holding){let pk=0;for(const b of LC.buf)if(t-b.t<700&&b.m>pk)pk=b.m;power=Math.min(6,pk/3.5);
+  const rel=LC.roll-LC.roll0;$('lcA').firstChild.style.left=(50+Math.max(-1,Math.min(1,rel/40))*50)+'%'}}
+addEventListener('devicemotion',onMotion);
+async function lcAskPerm(){if(LC.asked)return;LC.asked=true;
+ try{if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')say('Motion access was denied',2500)}}catch(e){}}
+async function lcDown(e){e.preventDefault();LC.down=true;try{$('lcH').setPointerCapture(e.pointerId)}catch(_){}
+ await lcAskPerm();if(!LC.down||state!=='aim'||match.over||allOver()||LC.holding)return;
+ LC.holding=true;hold=true;power=0;LC.roll0=LC.roll;LC.buf.length=0;LC.ramp=0;
+ $('lcH').classList.add('on');$('lcA').style.display='block';$('lcA').firstChild.style.left='50%';
+ const t0=performance.now();clearInterval(LC.rampT);
+ LC.rampT=setInterval(()=>{ /* no motion sensor: fall back to a power meter that sweeps up and down */
+  if(!LC.holding){clearInterval(LC.rampT);return}
+  if(!LC.sensor||performance.now()-(LC.buf.length?LC.buf[LC.buf.length-1].t:0)>500){LC.ramp=6*Math.abs(Math.sin((performance.now()-t0)/1000*1.6));power=LC.ramp}},40)}
+function lcUp(e){LC.down=false;if(!LC.holding)return;LC.holding=false;hold=false;clearInterval(LC.rampT);
+ $('lcH').classList.remove('on');$('lcA').style.display='none';$('pwr').style.display='none';
+ if(state!=='aim')return;
+ const t=performance.now();let pk=0;for(const b of LC.buf)if(t-b.t<700&&b.m>pk)pk=b.m;
+ const motionLive=LC.sensor&&LC.buf.length&&t-LC.buf[LC.buf.length-1].t<500;
+ let sp;if(motionLive){if(pk<4){say('Swing harder!',1200);return}sp=Math.min(6,pk/3.5)}else{sp=Math.max(1,LC.ramp)}
+ const an=LC.roll-LC.roll0;doThrow({speed:2.5+sp*1.5,ang:(motionLive?an:0)*SET.gain,spin:0})}
+const lcH=$('lcH');lcH.addEventListener('pointerdown',lcDown);lcH.addEventListener('pointerup',lcUp);lcH.addEventListener('pointercancel',lcUp);
+for(const el of[lcH,$('lcL'),$('lcR')])el.addEventListener('contextmenu',e=>e.preventDefault());
+for(const[id,d]of[['lcL',-1],['lcR',1]]){const b=$(id),go=()=>{if(state==='aim')moveStart(d*.012)};
+ b.addEventListener('pointerdown',e=>{e.preventDefault();go();clearInterval(LC.mvT);LC.mvT=setInterval(go,50)});
+ for(const ev of['pointerup','pointercancel','pointerleave'])b.addEventListener(ev,()=>clearInterval(LC.mvT))}
+updateLocalCtl();
+
 /* ---------- UI ---------- */
 const toggle=(a,b)=>{a.hidden=!a.hidden;if(!a.hidden)b.hidden=true};
 $('bph').onclick=()=>toggle($('pph'),$('pst'));$('bst').onclick=()=>toggle($('pst'),$('pph'));$('bnew').onclick=newGame;
 const sndBtn=()=>{$('bsn').textContent=SND.on?'🔊':'🔇'};
 $('bsn').onclick=()=>{audioInit();SND.on=!SND.on;try{localStorage.setItem('bw-snd',SND.on?'1':'0')}catch(e){}if(SND.master)SND.master.gain.value=SND.on?.7:0;sndBtn();if(SND.on)snd.pinHit(4)};sndBtn();
+$('sTilt').value=String(SET.tilt||1);$('sTilt').onchange=e=>{SET.tilt=+e.target.value;saveSet()};
 $('sGain').value=SET.gain;$('sHook').value=String(SET.hook);$('sPl').value=String(NP);
 $('sGain').oninput=e=>{SET.gain=+e.target.value;saveSet()};$('sHook').onchange=e=>{SET.hook=+e.target.value;saveSet()};
 $('sPl').onchange=e=>{SET.players=+e.target.value;saveSet();newGame()};
 addEventListener('resize',()=>{$('hud').style.top=(sbEl.offsetHeight+6)+'px'});
-rack();buildScore();drawScore();say('Open 📱 Phone to connect',3000);requestAnimationFrame(loop);
+rack();buildScore();drawScore();say(localWanted()?'Hold the green button, swing the phone, release':'Open 📱 Phone to connect',4000);requestAnimationFrame(loop);
 </script></body></html>
