@@ -103,7 +103,7 @@ function afterRoll(m,knocked){const before=m.standing,strike=before===10&&knocke
  if(m.frame<9){if(m.ball===0&&knocked===10){m.frame++;reset=true}else if(m.ball===0){m.ball=1}else{m.frame++;m.ball=0;reset=true}if(reset)m.ball=0}
  else{const k=m.ball,r10=m.rolls.slice(m.rolls.length-(k+1));if(m.standing===0){reset=true;m.standing=10}m.ball++;
   if(m.ball===3)m.over=true;else if(m.ball===2&&!(r10[0]===10||r10[0]+r10[1]===10))m.over=true}
- if(reset&&m.frame<9)m.standing=10;if(m.frame>9)m.over=true;
+ if(reset)m.standing=10;if(m.frame>9)m.over=true;
  return{strike,spare,reset,over:m.over}}
 /*ENDLOGIC*/
 
