@@ -23,8 +23,8 @@
 #lc{position:fixed;left:0;right:0;bottom:84px;display:flex;justify-content:space-between;align-items:center;padding:0 12px;pointer-events:none}
 #lc[hidden]{display:none}
 #lc button{pointer-events:auto;width:58px;height:58px;font-size:22px;opacity:.75;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#lcA{position:fixed;left:50%;bottom:100px;width:min(240px,55vw);height:6px;transform:translateX(-50%);background:#0008;border:1px solid #556;border-radius:4px;display:none}
-#lcA i{position:absolute;top:-5px;left:50%;width:5px;height:14px;margin-left:-2px;background:#ffd24a;border-radius:2px}
+#lcC{position:fixed;right:12px;bottom:150px;padding:6px 10px;font-size:12px;opacity:.75;touch-action:none}
+#lcC[hidden]{display:none}
 #bar{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:center;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 button,select,input{font:inherit}
 button{background:#232a4a;color:#eef;border:1px solid #4a5588;border-radius:8px;padding:9px 14px}
@@ -40,7 +40,7 @@ button:active{background:#33407a}
 <div id="sb"></div>
 <div id="hud"><div id="info"></div><div id="msg"></div></div>
 <div id="pwr"><i></i></div>
-<div id="lcA"><i></i></div>
+<button id="lcC" hidden>Calibrate</button>
 <div id="lc" hidden><button id="lcL">◀</button><button id="lcR">▶</button></div>
 <div id="bar"><button id="bph">📱 Phone</button><button id="bsn">🔊</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
 
@@ -58,7 +58,6 @@ button:active{background:#33407a}
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
  <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option></select></label>
  <label>Hook (curve) <select id="sHook"><option value="0">Off (straight)</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
- <label>On-phone tilt <select id="sTilt"><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
  <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. In 2-player mode you can share one phone, or each pick Player 1 / Player 2 on your own phone.</div>
 </div>
 
@@ -410,47 +409,69 @@ try{$('ctn').value=localStorage.getItem('bw-room')||''}catch(e){}
 
 
 /* ---------- built-in controller: this phone is its own controller when no other phone is linked ---------- */
-/* touch any empty spot of the screen, swing the phone, release.  Tilt (steering-wheel style) before the swing aims. */
-const LC={down:false,holding:false,sensor:false,asked:false,gx:0,gy:0,roll:0,roll0:0,aim:0,buf:[],ramp:0,rampT:null,mvT:null};
+/* Same maths as bowling-controller.html: touch any empty spot, swing like a bowling arm, release. First swing (or the Calibrate button) sets "straight". */
+const LC={down:false,holding:false,sensor:false,lastT:0,asked:false,fwd:null,calNext:false,mvT:null,rampT:null,ramp:0};
+try{const f=localStorage.getItem('bw-fwd');if(f!==null)LC.fwd=+f}catch(e){}
 const isTouchy=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||'ontouchstart' in window;
-const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const localWanted=()=>isTouchy&&phoneCount()===0;
-const AIM_DEAD=2.5,AIM_K=.15;           /* degrees of dead zone; ball angle = tilt * AIM_K * (aim sensitivity setting) */
-function updateLocalCtl(){const w=localWanted();$('lc').hidden=!w;
- if(!w&&LC.holding){LC.holding=false;LC.down=false;hold=false;clearInterval(LC.rampT);$('lcA').style.display='none';$('pwr').style.display='none'}}
-/* tilt of the phone like a steering wheel, in screen coordinates (degrees, + = tilted right) */
-function rollOf(ax,ay,ang){let sx,sy;
- if(ang===90){sx=-ay;sy=ax}else if(ang===270||ang===-90){sx=ay;sy=-ax}else if(ang===180){sx=-ax;sy=-ay}else{sx=ax;sy=ay}
- return Math.atan2(-sx,sy)*180/Math.PI*(SET.tilt||1)}
-const aimRel=()=>{let r=LC.aim-LC.roll0;const a=Math.abs(r);return a<AIM_DEAD?0:Math.sign(r)*(a-AIM_DEAD)};
-function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null||a.y==null)return;LC.sensor=true;
- const s=isIOS?-1:1,k=.2;LC.gx+=(a.x*s-LC.gx)*k;LC.gy+=(a.y*s-LC.gy)*k;
- const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;LC.roll=rollOf(LC.gx,LC.gy,ang);
- const l=e.acceleration;let m;
- if(l&&l.x!=null)m=Math.hypot(l.x,l.y,l.z);else m=Math.abs(Math.hypot(a.x,a.y,a.z||0)-9.81);
- const t=performance.now();LC.buf.push({t,m});while(LC.buf.length&&t-LC.buf[0].t>800)LC.buf.shift();
- if(LC.holding){if(m<2.5)LC.aim=LC.roll;   /* the aim is whatever the tilt was before the swing started */
-  let pk=0;for(const b of LC.buf)if(t-b.t<700&&b.m>pk)pk=b.m;power=Math.min(6,pk/3.5);
-  $('lcA').firstChild.style.left=(50+Math.max(-1,Math.min(1,aimRel()/35))*50)+'%'}}
-addEventListener('devicemotion',onMotion);
-async function lcAskPerm(){if(LC.asked)return;LC.asked=true;
- try{if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')say('Motion access was denied',2500)}}catch(e){}}
+function updateLocalCtl(){const w=localWanted();$('lc').hidden=!w;$('lcC').hidden=!w;
+ if(!w&&LC.holding){LC.holding=false;LC.down=false;hold=false;clearInterval(LC.rampT);$('pwr').style.display='none'}}
+/* device frame -> world frame (W3C order Rz(alpha) Rx(beta) Ry(gamma)) */
+let lcRm=[1,0,0,0,1,0,0,0,1];
+function lcSetOri(a,b,g){const d=Math.PI/180;a*=d;b*=d;g*=d;
+ const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+ const m=[[cg,0,sg],[sb*sg,cb,-sb*cg],[-cb*sg,sb,cb*cg]];
+ lcRm=[ca*m[0][0]-sa*m[1][0],ca*m[0][1]-sa*m[1][1],ca*m[0][2]-sa*m[1][2],
+       sa*m[0][0]+ca*m[1][0],sa*m[0][1]+ca*m[1][1],sa*m[0][2]+ca*m[1][2],
+       m[2][0],m[2][1],m[2][2]]}
+const lcWorld=(x,y,z)=>[lcRm[0]*x+lcRm[1]*y+lcRm[2]*z,lcRm[3]*x+lcRm[4]*y+lcRm[5]*z,lcRm[6]*x+lcRm[7]*y+lcRm[8]*z];
+const lcWrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
+/* swing tracking: integrate horizontal acceleration while touching */
+const LS={v:[0,0],hist:[],still:0};
+function lcSample(t,dt,wx,wy,gy){if(!LC.holding)return;
+ LS.v[0]+=wx*dt;LS.v[1]+=wy*dt;const k=Math.exp(-dt/2);LS.v[0]*=k;LS.v[1]*=k;
+ if(Math.hypot(wx,wy)<.6){LS.still+=dt;if(LS.still>.15)LS.v[0]=LS.v[1]=0}else LS.still=0;
+ LS.hist.push({t,vx:LS.v[0],vy:LS.v[1],g:gy});while(LS.hist.length&&t-LS.hist[0].t>.35)LS.hist.shift();
+ power=Math.hypot(LS.v[0],LS.v[1])}
+function lcRelease(){const h=LS.hist;if(!h.length)return null;let best=h[0],bs=0;
+ for(const q of h){const s=Math.hypot(q.vx,q.vy);if(s>bs){bs=s;best=q}}
+ const sel=h.filter(q=>Math.hypot(q.vx,q.vy)>bs*.7);const g=sel.reduce((a,q)=>a+q.g,0)/sel.length;
+ return{sp:bs,ang:Math.atan2(best.vy,best.vx),g}}
+let lcLast=0;
+function onMotion(e){const t=performance.now()/1000;let dt=t-lcLast;lcLast=t;if(dt<=0||dt>.1)dt=.016;
+ const rr=e.rotationRate||{};let w;const a=e.acceleration,s=isIOS?-1:1;
+ if(a&&a.x!==null&&a.x!==undefined){w=lcWorld(a.x*s,a.y*s,a.z*s)}
+ else{const g=e.accelerationIncludingGravity;if(!g||g.x===null||g.x===undefined)return;w=lcWorld(g.x*s,g.y*s,g.z*s);w[2]-=9.80665}
+ LC.sensor=true;LC.lastT=t;lcSample(t,dt,w[0],w[1],rr.gamma||0)}
+function onOri(e){if(e.alpha===null||e.alpha===undefined)return;lcSetOri(e.alpha,e.beta,e.gamma)}
+addEventListener('devicemotion',onMotion);addEventListener('deviceorientation',onOri);
+function lcAskPerm(){if(LC.asked)return Promise.resolve();LC.asked=true;
+ const ps=[];try{
+  if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)ps.push(DeviceMotionEvent.requestPermission());
+  if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)ps.push(DeviceOrientationEvent.requestPermission())}catch(e){}
+ return Promise.all(ps).then(rs=>{if(rs.some(r=>r!=='granted'))say('Motion access was denied',2500)}).catch(()=>{})}
 async function lcDown(e){if(!localWanted())return;LC.down=true;try{cv.setPointerCapture(e.pointerId)}catch(_){}
  await lcAskPerm();if(!LC.down||state!=='aim'||match.over||allOver()||LC.holding)return;
- LC.holding=true;hold=true;power=0;LC.roll0=LC.aim=LC.roll;LC.buf.length=0;LC.ramp=0;
- $('lcA').style.display='block';$('lcA').firstChild.style.left='50%';
+ LC.holding=true;hold=true;power=0;LS.v=[0,0];LS.hist=[];LS.still=0;LC.ramp=0;
  const t0=performance.now();clearInterval(LC.rampT);
  LC.rampT=setInterval(()=>{ /* no motion sensor: fall back to a power meter that sweeps up and down */
   if(!LC.holding){clearInterval(LC.rampT);return}
-  if(!LC.sensor||performance.now()-(LC.buf.length?LC.buf[LC.buf.length-1].t:0)>500){LC.ramp=6*Math.abs(Math.sin((performance.now()-t0)/1000*1.6));power=LC.ramp}},40)}
-function lcUp(e){LC.down=false;if(!LC.holding)return;LC.holding=false;hold=false;clearInterval(LC.rampT);
- $('lcA').style.display='none';$('pwr').style.display='none';
+  if(!LC.sensor||performance.now()/1000-LC.lastT>.5){LC.ramp=6*Math.abs(Math.sin((performance.now()-t0)/1000*1.6));power=LC.ramp}},40)}
+function lcUp(e){LC.down=false;if(!LC.holding)return;LC.holding=false;hold=false;clearInterval(LC.rampT);$('pwr').style.display='none';
  if(state!=='aim')return;
- const t=performance.now();let pk=0;for(const b of LC.buf)if(t-b.t<700&&b.m>pk)pk=b.m;
- const motionLive=LC.sensor&&LC.buf.length&&t-LC.buf[LC.buf.length-1].t<500;
- let sp;if(motionLive){if(pk<4){say('Swing harder!',1200);return}sp=Math.min(6,pk/3.5)}else{sp=Math.max(1,LC.ramp)}
- doThrow({speed:2.5+sp*1.5,ang:(motionLive?aimRel():0)*AIM_K*SET.gain,spin:0})}
+ const live=LC.sensor&&performance.now()/1000-LC.lastT<.5;
+ if(!live){doThrow({speed:2.5+Math.max(1,LC.ramp)*1.5,ang:0,spin:0});return}
+ const r=lcRelease();
+ if(!r||r.sp<1.2){say('Too soft. Swing it!',1500);return}
+ if(LC.fwd===null||LC.calNext){LC.fwd=r.ang;LC.calNext=false;try{localStorage.setItem('bw-fwd',LC.fwd)}catch(x){}
+  say('Calibrated. Now throw!',2000);if(navigator.vibrate)navigator.vibrate(40);return}
+ const an=-lcWrap(r.ang-LC.fwd)*180/Math.PI;
+ const hk=Math.abs(r.g)<120?0:Math.max(-1,Math.min(1,r.g/400));
+ doThrow({speed:2.5+r.sp*1.5,ang:an*SET.gain,spin:hk});
+ if(navigator.vibrate)navigator.vibrate(30)}
 cv.addEventListener('pointerdown',lcDown);cv.addEventListener('pointerup',lcUp);cv.addEventListener('pointercancel',lcUp);
+$('lcC').addEventListener('click',()=>{LC.calNext=true;say('Calibrate: touch, swing straight at the pins, release',3000)});
 for(const[id,d]of[['lcL',-1],['lcR',1]]){const b=$(id),go=()=>{if(state==='aim')moveStart(d*.012)};
  b.addEventListener('contextmenu',e=>e.preventDefault());
  b.addEventListener('pointerdown',e=>{e.preventDefault();go();clearInterval(LC.mvT);LC.mvT=setInterval(go,50)});
@@ -462,10 +483,9 @@ const toggle=(a,b)=>{a.hidden=!a.hidden;if(!a.hidden)b.hidden=true};
 $('bph').onclick=()=>toggle($('pph'),$('pst'));$('bst').onclick=()=>toggle($('pst'),$('pph'));$('bnew').onclick=newGame;
 const sndBtn=()=>{$('bsn').textContent=SND.on?'🔊':'🔇'};
 $('bsn').onclick=()=>{audioInit();SND.on=!SND.on;try{localStorage.setItem('bw-snd',SND.on?'1':'0')}catch(e){}if(SND.master)SND.master.gain.value=SND.on?.7:0;sndBtn();if(SND.on)snd.pinHit(4)};sndBtn();
-$('sTilt').value=String(SET.tilt||1);$('sTilt').onchange=e=>{SET.tilt=+e.target.value;saveSet()};
 $('sGain').value=SET.gain;$('sHook').value=String(SET.hook);$('sPl').value=String(NP);
 $('sGain').oninput=e=>{SET.gain=+e.target.value;saveSet()};$('sHook').onchange=e=>{SET.hook=+e.target.value;saveSet()};
 $('sPl').onchange=e=>{SET.players=+e.target.value;saveSet();newGame()};
 addEventListener('resize',()=>{$('hud').style.top=(sbEl.offsetHeight+6)+'px'});
-rack();buildScore();drawScore();say(localWanted()?'Touch anywhere · swing · release':'Open 📱 Phone to connect',3500);requestAnimationFrame(loop);
+rack();buildScore();drawScore();say(localWanted()?(LC.fwd===null?'Touch anywhere · swing straight at the pins to calibrate':'Touch anywhere · swing · release'):'Open 📱 Phone to connect',3500);requestAnimationFrame(loop);
 </script></body></html>
