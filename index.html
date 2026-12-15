@@ -9,7 +9,8 @@
 .row{display:flex;gap:2px;margin-bottom:3px;overflow-x:auto;align-items:stretch}
 .pl{flex:0 0 34px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:var(--pc);opacity:.6}.pl.on{opacity:1;text-shadow:0 0 8px var(--pc)}
 @media (pointer:coarse){.row{scrollbar-width:none}.row::-webkit-scrollbar{display:none}}
-.row{--pc:#4fc3ff}.row.p1{--pc:#ff8a4f}
+.row{--pc:#4fc3ff}.row.p1{--pc:#ff8a4f}.row.p2{--pc:#7dde6a}
+#sb.np3 .fr .r{min-height:22px}#sb.np3 .fr .r b{min-width:20px;font-size:15px;line-height:20px}#sb.np3 .fr .s{font-size:22px;min-height:28px;padding:0 0 2px}#sb.np3 .fr .n{font-size:11px}#sb.np3 .pl{font-size:15px}
 .fr{flex:1 0 74px;background:#14182add;border:2px solid color-mix(in srgb,var(--pc) 45%,#14182a);border-radius:6px;text-align:center}
 .fr.cur{border-color:var(--pc);box-shadow:0 0 12px var(--pc)}
 .fr .n{color:var(--pc);opacity:.75;font-size:12px;font-weight:700}
@@ -61,9 +62,9 @@ button:active{background:#33407a}
 <div class="panel" id="pst" hidden>
  <h3>Settings</h3>
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
- <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option></select></label>
+ <label>Players <select id="sPl"><option value="1">1 player</option><option value="2">2 players</option><option value="3">3 players</option></select></label>
  <label>Hook (curve) <select id="sHook"><option value="0">Off (straight)</option><option value="1">Normal</option><option value="-1">Inverted</option></select></label>
- <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. In 2-player mode you can share one phone, or each pick Player 1 / Player 2 on your own phone.</div>
+ <div class="small">Aim sensitivity: how much a swing-direction error turns into ball angle. Lower is more forgiving. If the hook curves the wrong way, choose Inverted. Changing the number of players starts a new game. With 2 or 3 players you can share one phone, or each pick their own Player number on their own phone.</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -300,11 +301,11 @@ function rollStop(){if(!rollN)return;try{rollN.s.stop(SND.ctx.currentTime+.1)}ca
 function playEvents(){const ev=W.ev;if(!ev||!ev.length)return;for(const e of ev){if(e.k==='bp')snd.ballHit(e.v);else if(e.k==='pp')snd.pinHit(e.v);else if(e.k==='gut')snd.gutter();else if(e.k==='out')snd.out()}ev.length=0}
 
 /* ---------- game state ---------- */
-let NP=SET.players===2?2:1,matches=[newMatch(),newMatch()],cur=0,match=matches[0],state='aim',startX=0,hold=false,power=0,settleT=0,sweepT=0,msgT=0,nextReset=false,turnEnds=false;
+let NP=SET.players===3?3:SET.players===2?2:1,matches=[newMatch(),newMatch(),newMatch()],cur=0,match=matches[0],state='aim',startX=0,hold=false,power=0,settleT=0,sweepT=0,msgT=0,nextReset=false,turnEnds=false;
 const sbEl=$('sb');
 const allOver=()=>matches.slice(0,NP).every(m=>m.over);
 const totalOf=p=>{const t=scoreGame(matches[p].rolls).map(x=>x.s).filter(x=>x!==null);return t.length?t[t.length-1]:0};
-function buildScore(){sbEl.innerHTML='';for(let p=0;p<NP;p++){const row=document.createElement('div');row.className='row p'+p;const lb=document.createElement('div');lb.className='pl';lb.textContent=NP>1?'P'+(p+1):'';row.appendChild(lb);
+function buildScore(){sbEl.innerHTML='';sbEl.classList.toggle('np3',NP>2);for(let p=0;p<NP;p++){const row=document.createElement('div');row.className='row p'+p;const lb=document.createElement('div');lb.className='pl';lb.textContent=NP>1?'P'+(p+1):'';row.appendChild(lb);
  for(let f=0;f<10;f++){const d=document.createElement('div');d.className='fr';d.style.flex=f===9?'1.4 0 104px':'1 0 74px';row.appendChild(d)}sbEl.appendChild(row)}
  $('hud').style.top=(sbEl.offsetHeight+6)+'px'}
 /* phone only: once frames no longer fit, slide the table so the current frame is at the right edge */
@@ -319,7 +320,7 @@ function drawScore(){for(let p=0;p<NP;p++){const m=matches[p],fr=scoreGame(m.rol
   d.innerHTML='<div class="n">'+(f+1)+'</div><div class="r">'+cells+'</div><div class="s">'+(fr[f].s===null?'':fr[f].s)+'</div>';
   d.classList.toggle('cur',!m.over&&p===cur&&f===m.frame)});
  row.querySelector('.pl').classList.toggle('on',p===cur&&!allOver());scrollRow(row,m)}
- let t;if(allOver()){if(NP===1)t='Game over — total '+totalOf(0);else{const a=totalOf(0),b=totalOf(1);t='P1 '+a+' – P2 '+b+' · '+(a===b?'tie':'Player '+(a>b?1:2)+' wins')}}
+ let t;if(allOver()){if(NP===1)t='Game over — total '+totalOf(0);else{const tt=[...Array(NP).keys()].map(totalOf),mx=Math.max(...tt),w=tt.map((x,i)=>x===mx?i+1:0).filter(Boolean);t=tt.map((x,i)=>'P'+(i+1)+' '+x).join(' – ')+' · '+(w.length>1?'tie between '+w.map(x=>'P'+x).join(' & '):'Player '+w[0]+' wins')}}
  else t=(NP>1?'Player '+(cur+1)+' · ':'')+'Frame '+(match.frame+1)+' · ball '+(match.ball+1);
  $('info').textContent=t;wallStatus(t)}
 function say(t,ms=1800){$('msg').textContent=t;msgT=ms/1000;wallSay(t,ms)}
@@ -357,11 +358,11 @@ function finishRoll(){const knocked=downCount(W),gut=W.ball&&W.ball.gutter,p=cur
  sendTo(p,{t:'fx',k:r.strike?'strike':r.spare?'spare':'pins',n:knocked});
  state='sweep';sweepT=1.8;setTimeout(()=>snd.sweep(),500);drawScore()}
 function afterSweep(){if(nextReset)rack();else{respot(W);syncPins()}
- if(NP>1&&turnEnds){const o=1-cur;if(!matches[o].over){cur=o;match=matches[o]}}
+ if(NP>1&&turnEnds){for(let i=1;i<NP;i++){const o=(cur+i)%NP;if(!matches[o].over){cur=o;match=matches[o];break}}}
  W.ball=null;state='aim';drawScore();
  if(allOver()){say('Game over — press New game',999)}else if(NP>1)say('Player '+(cur+1)+"'s turn",1600);
  sendTurn()}
-function newGame(){NP=SET.players===2?2:1;matches=[newMatch(),newMatch()];cur=0;match=matches[0];rack();state='aim';startX=0;rollStop();buildScore();drawScore();say(NP>1?'Player 1 starts':'',1500);sendTurn()}
+function newGame(){NP=SET.players===3?3:SET.players===2?2:1;matches=[newMatch(),newMatch(),newMatch()];cur=0;match=matches[0];rack();state='aim';startX=0;rollStop();buildScore();drawScore();say(NP>1?'Player 1 starts':'',1500);sendTurn()}
 function moveStart(d){startX=clamp(startX+d,-.42,.42)}
 
 let last=performance.now();

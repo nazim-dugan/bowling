@@ -18,7 +18,7 @@ button.big{width:100%;background:#2b6cff;border-color:#2b6cff;font-weight:700}
 #ball.on{background:radial-gradient(circle at 35% 30%,#ffe27a,#e5a21a 60%,#7a4d00);color:#111}
 #row{display:flex;gap:10px;width:100%;max-width:380px}
 #row button{flex:1}
-#pp button{flex:1;padding:10px 4px;font-size:14px}#pp button.sel{background:#2b6cff;border-color:#2b6cff}
+#pp button{flex:1;padding:10px 2px;font-size:13px}#pp button.sel{background:#2b6cff;border-color:#2b6cff}
 #ball:disabled{opacity:.35}
 #ball{align-self:flex-end}body.lefty #ball{align-self:flex-start}
 #hand{background:none;border:1px solid #4a5588;padding:6px 12px;font-size:13px;align-self:center}
@@ -28,7 +28,7 @@ button.big{width:100%;background:#2b6cff;border-color:#2b6cff;font-weight:700}
  <div id="conn">
   <h2>🎳 Bowling controller</h2>
   <input id="room" placeholder="Room name" autocapitalize="off" autocomplete="off">
-  <div id="pp" style="display:flex;gap:6px;margin:4px 0 8px"><button data-p="0">Shared phone</button><button data-p="1">Player 1</button><button data-p="2">Player 2</button></div>
+  <div id="pp" style="display:flex;gap:6px;margin:4px 0 8px"><button data-p="0">Shared</button><button data-p="1">Player 1</button><button data-p="2">Player 2</button><button data-p="3">Player 3</button></div>
   <button class="big" id="go">Connect</button>
   <div class="hint" id="cs" style="margin-top:12px">Type the same room name you opened on the game screen.</div>
  </div>
