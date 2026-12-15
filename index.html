@@ -8,6 +8,7 @@
 #sb{position:fixed;top:0;left:0;right:0;padding:6px;background:linear-gradient(#000b,#0000)}
 .row{display:flex;gap:2px;margin-bottom:3px;overflow-x:auto;align-items:stretch}
 .pl{flex:0 0 34px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:var(--pc);opacity:.6}.pl.on{opacity:1;text-shadow:0 0 8px var(--pc)}
+@media (pointer:coarse){.row{scrollbar-width:none}.row::-webkit-scrollbar{display:none}}
 .row{--pc:#4fc3ff}.row.p1{--pc:#ff8a4f}
 .fr{flex:1 0 74px;background:#14182add;border:2px solid color-mix(in srgb,var(--pc) 45%,#14182a);border-radius:6px;text-align:center}
 .fr.cur{border-color:var(--pc);box-shadow:0 0 12px var(--pc)}
@@ -306,13 +307,18 @@ const totalOf=p=>{const t=scoreGame(matches[p].rolls).map(x=>x.s).filter(x=>x!==
 function buildScore(){sbEl.innerHTML='';for(let p=0;p<NP;p++){const row=document.createElement('div');row.className='row p'+p;const lb=document.createElement('div');lb.className='pl';lb.textContent=NP>1?'P'+(p+1):'';row.appendChild(lb);
  for(let f=0;f<10;f++){const d=document.createElement('div');d.className='fr';d.style.flex=f===9?'1.4 0 104px':'1 0 74px';row.appendChild(d)}sbEl.appendChild(row)}
  $('hud').style.top=(sbEl.offsetHeight+6)+'px'}
+/* phone only: once frames no longer fit, slide the table so the current frame is at the right edge */
+const phoneScore=window.matchMedia&&matchMedia('(pointer:coarse)').matches;
+function scrollRow(row,m){if(!phoneScore)return;const d=row.querySelectorAll('.fr')[Math.min(m.frame,9)];if(!d)return;
+ const delta=d.getBoundingClientRect().right-row.getBoundingClientRect().right+2;
+ const target=Math.max(0,row.scrollLeft+delta);if(Math.abs(target-row.scrollLeft)>1)row.scrollTo({left:target,behavior:'smooth'})}
 function drawScore(){for(let p=0;p<NP;p++){const m=matches[p],fr=scoreGame(m.rolls),row=sbEl.children[p];
  [...row.querySelectorAll('.fr')].forEach((d,f)=>{const sy=symbols(fr[f].r,f);let cells='';
   const pad=f===9?sy.concat(['','','']).slice(0,3):(sy.length===2?sy:[...Array(2-sy.length).fill(''),...sy]);
   for(const x of pad)cells+='<b>'+x+'</b>';
   d.innerHTML='<div class="n">'+(f+1)+'</div><div class="r">'+cells+'</div><div class="s">'+(fr[f].s===null?'':fr[f].s)+'</div>';
   d.classList.toggle('cur',!m.over&&p===cur&&f===m.frame)});
- row.querySelector('.pl').classList.toggle('on',p===cur&&!allOver())}
+ row.querySelector('.pl').classList.toggle('on',p===cur&&!allOver());scrollRow(row,m)}
  let t;if(allOver()){if(NP===1)t='Game over — total '+totalOf(0);else{const a=totalOf(0),b=totalOf(1);t='P1 '+a+' – P2 '+b+' · '+(a===b?'tie':'Player '+(a>b?1:2)+' wins')}}
  else t=(NP>1?'Player '+(cur+1)+' · ':'')+'Frame '+(match.frame+1)+' · ball '+(match.ball+1);
  $('info').textContent=t;wallStatus(t)}
