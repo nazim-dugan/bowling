@@ -399,7 +399,7 @@ function ctlOpen(){
  ctlClose();const peer=CTP.peer=new Peer('bowling-'+n+'-ctl');ctlStat('Opening...');
  peer.on('error',e=>ctlStat(e.type==='unavailable-id'?'That room name is already in use. Pick another one.':'Connection problem: '+e.type));
  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
- peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');$('ctu').textContent=new URL('bowling-controller.html',location.href).href+'?room='+n});
+ peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');$('ctu').textContent=new URL('controller.html',location.href).href+'?room='+n});
  peer.on('connection',c=>{const k={c,slot:0};CTP.conns.push(k);
   c.on('open',()=>{refreshStat();say('Phone connected',1200);sendTurn()});
   c.on('data',d=>{try{fromPhone(typeof d==='string'?JSON.parse(d):d,k)}catch(e){}});
@@ -409,7 +409,7 @@ try{$('ctn').value=localStorage.getItem('bw-room')||''}catch(e){}
 
 
 /* ---------- built-in controller: this phone is its own controller when no other phone is linked ---------- */
-/* Same maths as bowling-controller.html: touch any empty spot, swing like a bowling arm, release. First swing (or the Calibrate button) sets "straight". */
+/* Same maths as controller.html: touch any empty spot, swing like a bowling arm, release. First swing (or the Calibrate button) sets "straight". */
 const LC={down:false,holding:false,sensor:false,lastT:0,asked:false,fwd:null,calNext:false,mvT:null,rampT:null,ramp:0};
 try{const f=localStorage.getItem('bw-fwd');if(f!==null)LC.fwd=+f}catch(e){}
 const isTouchy=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||'ontouchstart' in window;
