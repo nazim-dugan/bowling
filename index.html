@@ -46,7 +46,7 @@ button:active{background:#33407a}
 <div id="pwr"><i></i></div>
 <button id="lcC" hidden>Calibrate</button>
 <div id="lc" hidden><button id="lcL">◀</button><button id="lcR">▶</button></div>
-<div id="bar"><button id="bph">📱 Phone</button><button id="bsn">🔊</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
+<div id="bar"><button id="bph">📱 Phone</button><button id="bcs">📺 Cast</button><button id="bsn">🔊</button><button id="bst">⚙︎ Settings</button><button id="bnew">New game</button></div>
 
 <div class="panel" id="pph" hidden>
  <h3>📱 Phone controller</h3>
@@ -59,6 +59,14 @@ button:active{background:#33407a}
  <div class="small" style="margin-top:8px">Without a phone: drag upward on the lane to throw, ←/→ to move the ball, Space for a straight test throw.</div>
 </div>
 
+<div class="panel" id="pcs" hidden>
+ <h3>📺 Cast to TV</h3>
+ <button id="csGo">Cast to a TV…</button> <button id="csStop" hidden>Stop</button>
+ <div class="small" id="csSt" style="margin:8px 0"></div>
+ <div class="small">No Cast device? Open this address in the TV's browser and type the code:</div>
+ <code id="csUrl"></code>
+ <div id="csCode" style="font-size:30px;font-weight:800;letter-spacing:6px;text-align:center;margin-top:6px"></div>
+</div>
 <div class="panel" id="pst" hidden>
  <h3>Settings</h3>
  <label>Aim sensitivity <input type="range" id="sGain" min="0.05" max="0.6" step="0.01"></label>
@@ -375,6 +383,7 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
  if(msgT>0){msgT-=dt;if(msgT<=0&&!(allOver()&&state==='aim'))$('msg').textContent=''}
  syncPins();syncBall(dt);updateCamera(dt);wallAnim(dt,now);sideAnim(dt);
  if(hold&&state==='aim'){$('pwr').style.display='block';$('pwr').firstChild.style.width=clamp(power/6,0,1)*100+'%'}
+ if(CAST.on)castFrame(now);
  R.render(scene,cam);requestAnimationFrame(loop)}
 
 /* ---------- inputs without a phone ---------- */
@@ -410,7 +419,7 @@ function ctlOpen(){
  ctlClose();const peer=CTP.peer=new Peer('bowling-'+n+'-ctl');ctlStat('Opening...');
  peer.on('error',e=>ctlStat(e.type==='unavailable-id'?'That room name is already in use. Pick another one.':'Connection problem: '+e.type));
  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
- peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');const base=new URL('controller.html',location.href).href;$('ctu').textContent=base;try{QR.draw($('ctq'),base+'?room='+n,6);$('ctq').hidden=false;$('ctqt').hidden=false}catch(e){}});
+ peer.on('open',()=>{ctlStat('Waiting for the phone. Enter the room name \u201c'+n+'\u201d there.');const base=location.hostname==='appassets.androidplatform.net'?'https://nazim-dugan.github.io/bowling/controller.html':new URL('controller.html',location.href).href;$('ctu').textContent=base;try{QR.draw($('ctq'),base+'?room='+n,6);$('ctq').hidden=false;$('ctqt').hidden=false}catch(e){}});
  peer.on('connection',c=>{const k={c,slot:0};CTP.conns.push(k);
   c.on('open',()=>{refreshStat();say('Phone connected',1200);sendTurn()});
   c.on('data',d=>{try{fromPhone(typeof d==='string'?JSON.parse(d):d,k)}catch(e){}});
@@ -548,8 +557,60 @@ for(const[id,d]of[['lcL',-1],['lcR',1]]){const b=$(id),go=()=>{if(state==='aim')
  for(const ev of['pointerup','pointercancel','pointerleave'])b.addEventListener(ev,()=>clearInterval(LC.mvT))}
 updateLocalCtl();
 
+/* ---------- cast the display to a TV ---------- */
+/* Chrome/Edge: "Cast to a TV..." searches for Chromecast/Cast devices (Presentation API) and opens cast.html on the TV.
+   Any TV browser: open cast.html and type the code. The TV page receives a live video of the game (WebRTC via PeerJS). */
+const CAST={enabled:true,peer:null,code:'',calls:[],on:false,c:null,x:null,stream:null,last:0,req:null,pconn:null,avail:null};
+const CAST_COL=['#4fc3ff','#ff8a4f','#7dde6a'];
+const castSupported=()=>typeof PresentationRequest!=='undefined';
+const castPage=()=>(location.hostname==='appassets.androidplatform.net'?'https://nazim-dugan.github.io/bowling/cast.html':new URL('cast.html',location.href).href);
+const castSt=t=>{$('csSt').textContent=t};
+function castMakeCode(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<5;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
+function castRefresh(){$('csStop').hidden=!CAST.on;
+ if(CAST.on)castSt('Casting to '+CAST.calls.length+' screen'+(CAST.calls.length>1?'s':'')+' ✓');
+ else if(!CAST.enabled)castSt('Casting stopped.');
+ else if(castSupported())castSt(CAST.avail&&CAST.avail.value?'TV found. Press “Cast to a TV…”.':'Searching for TVs (they must be on the same Wi-Fi)… You can also use the address and code below.');
+ else castSt('This browser cannot search for TVs. Open the address below on the TV and type the code.')}
+function castSetup(){if(CAST.c)return;CAST.c=document.createElement('canvas');CAST.c.width=1280;CAST.c.height=720;CAST.x=CAST.c.getContext('2d');
+ CAST.x.fillStyle='#0d0f1a';CAST.x.fillRect(0,0,1280,720);CAST.stream=CAST.c.captureStream(30)}
+function castInit(){if(CAST.peer)return;if(typeof Peer==='undefined'){castSt('Casting needs an internet connection (PeerJS).');return}
+ CAST.code=castMakeCode();$('csUrl').textContent=castPage();$('csCode').textContent=CAST.code.toUpperCase();
+ const p=CAST.peer=new Peer('bwcast-'+CAST.code);
+ p.on('connection',dc=>{dc.on('open',()=>{
+   if(!CAST.enabled){dc.close();return}
+   castSetup();const call=p.call(dc.peer,CAST.stream);CAST.calls.push(call);CAST.on=true;castRefresh();
+   const gone=()=>{CAST.calls=CAST.calls.filter(c=>c!==call);CAST.on=CAST.calls.length>0;castRefresh()};
+   call.on('close',gone);dc.on('close',()=>{try{call.close()}catch(e){}gone()})})});
+ p.on('error',e=>{if(e.type==='unavailable-id'){CAST.peer=null;castInit();return}castSt('Cast connection problem: '+e.type)});
+ if(castSupported()){try{CAST.req=new PresentationRequest([castPage()+'?s='+CAST.code]);
+   CAST.req.getAvailability().then(a=>{CAST.avail=a;a.onchange=castRefresh;castRefresh()}).catch(()=>castRefresh())}catch(e){CAST.req=null;castSt('Casting needs this page to be opened over https.')}}
+ castRefresh()}
+async function castGo(){CAST.enabled=true;castInit();if(!CAST.req)return;
+ try{const c=await CAST.req.start();CAST.pconn=c;c.onterminate=c.onclose=()=>{CAST.pconn=null;castRefresh()};castSt('Starting on the TV…')}
+ catch(e){castSt(e.name==='NotFoundError'?'No TV found on this network.':e.name==='AbortError'?'Cancelled.':'Could not start casting: '+(e.message||e.name))}}
+function castStop(){CAST.enabled=false;for(const c of CAST.calls){try{c.close()}catch(e){}}CAST.calls=[];CAST.on=false;
+ try{CAST.pconn&&CAST.pconn.terminate()}catch(e){}CAST.pconn=null;castRefresh()}
+/* draw the 3D view in 16:9 (even on a portrait phone) plus the score table onto the cast canvas */
+function castFrame(now){if(now-CAST.last<30)return;CAST.last=now;
+ const w=Math.min(innerWidth,innerHeight*16/9),h=w*9/16,pr=R.getPixelRatio(),oa=cam.aspect;
+ cam.aspect=16/9;cam.updateProjectionMatrix();R.setViewport(0,0,w,h);R.render(scene,cam);
+ CAST.x.drawImage(cv,0,cv.height-h*pr,w*pr,h*pr,0,0,1280,720);
+ cam.aspect=oa;cam.updateProjectionMatrix();R.setViewport(0,0,innerWidth,innerHeight);
+ castOverlay(CAST.x)}
+function castOverlay(x){const rows=NP,rh=58,lw=110,fw=100,y0=720-rows*rh-10,x0=(1280-(lw+fw*10))/2;
+ x.fillStyle='rgba(8,10,28,.78)';x.fillRect(x0-14,y0-8,lw+fw*10+28,rows*rh+16);x.textBaseline='middle';
+ for(let p=0;p<rows;p++){const m=matches[p],fr=scoreGame(m.rolls),y=y0+p*rh;
+  x.fillStyle=CAST_COL[p];x.font='bold 24px system-ui,sans-serif';x.textAlign='left';x.fillText(NP>1?'P'+(p+1):'Score',x0+6,y+rh/2-3);
+  for(let f=0;f<10;f++){const cx=x0+lw+f*fw,curF=!m.over&&p===cur&&f===m.frame;
+   x.strokeStyle=curF?'#ffd24a':'#4a5588';x.lineWidth=curF?4:1.5;x.strokeRect(cx+2,y+2,fw-4,rh-6);
+   x.fillStyle='#eef';x.textAlign='center';x.font='bold 18px system-ui,sans-serif';x.fillText(symbols(fr[f].r,f).join(' '),cx+fw/2,y+16);
+   if(fr[f].s!==null){x.font='bold 24px system-ui,sans-serif';x.fillText(String(fr[f].s),cx+fw/2,y+rh-20)}}}
+ const t=$('msg').textContent;if(t){x.font='bold 64px system-ui,sans-serif';x.textAlign='center';x.lineWidth=8;x.strokeStyle='#000';x.strokeText(t,640,170);x.fillStyle='#fff';x.fillText(t,640,170)}}
+$('csGo').hidden=!castSupported();$('csGo').onclick=castGo;$('csStop').onclick=castStop;
+$('bcs').onclick=()=>{toggle($('pcs'));castInit();castRefresh()};
+
 /* ---------- UI ---------- */
-const toggle=(a,b)=>{a.hidden=!a.hidden;if(!a.hidden)b.hidden=true};
+const toggle=a=>{const was=a.hidden;for(const id of['pph','pst','pcs'])$(id).hidden=true;a.hidden=!was};
 $('bph').onclick=()=>toggle($('pph'),$('pst'));$('bst').onclick=()=>toggle($('pst'),$('pph'));$('bnew').onclick=newGame;
 const sndBtn=()=>{$('bsn').textContent=SND.on?'🔊':'🔇'};
 $('bsn').onclick=()=>{audioInit();SND.on=!SND.on;try{localStorage.setItem('bw-snd',SND.on?'1':'0')}catch(e){}if(SND.master)SND.master.gain.value=SND.on?.7:0;sndBtn();if(SND.on)snd.pinHit(4)};sndBtn();
